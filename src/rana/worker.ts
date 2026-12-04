@@ -1,7 +1,7 @@
 // Web Worker の入口。Rana（モックまたは wasm 版）を読み込み、
 // 取り決めの4関数への呼び出しをメッセージで受ける。
 import { mockRana } from "./mock";
-import type { RanaApi, RanaConfig } from "./types";
+import type { RanaApi, RanaConfig, RanaModule } from "./types";
 
 interface InitMessage {
   type: "init";
@@ -20,35 +20,43 @@ const ctx = self as unknown as {
   onmessage: ((ev: MessageEvent) => void) | null;
 };
 
-let api: RanaApi | null = null;
+let api: RanaModule | null = null;
 let initError: string | null = null;
 
-async function load(config: RanaConfig): Promise<void> {
-  if (config.mode === "mock") {
-    api = mockRana;
-    return;
-  }
-  // wasm 版: URL から ES モジュールとして読み込む。
-  // モジュールは default export として RanaApi を返すか、
-  // globalThis.Rana に RanaApi を置くこと（README の「差し替え手順」参照）。
-  const mod: Record<string, unknown> = await import(/* @vite-ignore */ config.wasmUrl);
-  const candidate =
-    (mod.default as RanaApi | undefined) ??
-    (globalThis as unknown as { Rana?: RanaApi }).Rana;
-  if (!candidate) {
+async function load(config: RanaConfig): Promise<RanaModule> {
+  if (config.mode === "mock") return mockRana;
+  // wasm 版（確定した取り決め）: ES モジュールとして読み込み、
+  // default export のオブジェクトを使う。globalThis は使わない。
+  const mod: { default?: unknown } = await import(
+    /* @vite-ignore */ config.wasmUrl
+  );
+  const candidate = mod.default as Partial<RanaModule> | undefined;
+  if (
+    !candidate ||
+    typeof candidate.run !== "function" ||
+    typeof candidate.check !== "function" ||
+    typeof candidate.test !== "function" ||
+    typeof candidate.tokenize !== "function" ||
+    typeof candidate.version !== "string" ||
+    typeof candidate.specVersion !== "string"
+  ) {
     throw new Error(
-      "wasm 版 Rana が見つかりませんでした（default export か globalThis.Rana が必要です）",
+      "wasm 版 Rana の形が取り決めと違います（default export に run / check / test / tokenize / version / specVersion が必要です）",
     );
   }
-  api = candidate;
+  return candidate as RanaModule;
 }
 
 ctx.onmessage = async (ev: MessageEvent) => {
   const msg = ev.data as InitMessage | CallMessage;
   if (msg.type === "init") {
     try {
-      await load(msg.config);
-      ctx.postMessage({ type: "ready" });
+      api = await load(msg.config);
+      ctx.postMessage({
+        type: "ready",
+        version: api.version,
+        specVersion: api.specVersion,
+      });
     } catch (e) {
       initError = e instanceof Error ? e.message : String(e);
       ctx.postMessage({ type: "init-error", message: initError });

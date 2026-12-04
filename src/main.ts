@@ -1,4 +1,5 @@
 import { createEditor } from "./editor";
+import { DEFAULT_CODE, EXAMPLES } from "./examples";
 import { RanaClient, browserWorkerFactory } from "./rana/client";
 import type { Diagnostic, RanaConfig, RunResult } from "./rana/types";
 import { encodeShareCode, readSharedCode } from "./share";
@@ -6,22 +7,12 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "mock",
-  ranaVersion: "mock-0.1.0",
-  specVersion: "Draft 0.16.0",
+  ranaVersion: "mock-0.2.0",
+  specVersion: "Draft 0.17.0",
   wasmUrl: "",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,
 };
-
-const SAMPLE = `;; Ranuncula のサンプル
-#ns(main
-fact : -> Int Int ,
-fact : \\ _ , if (= %1 0) 1 (* %1 (fact (- %1 1))) ,
-main : #io(io.read-line
-(\\ _ , #case(%1 (some name , io.println (text.concat "hello, " name))
-(none , io.println (show (fact 5))))))
-)
-`;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -41,12 +32,33 @@ async function loadConfig(): Promise<RanaConfig> {
 
 async function main(): Promise<void> {
   const config = await loadConfig();
-  el("versions").textContent =
-    `Rana: ${config.ranaVersion}（${config.mode === "mock" ? "モック" : "wasm"}） / ` +
-    `仕様: Ranuncula ${config.specVersion} / メモリ上限: ${Math.round(config.maxMemoryBytes / 1024 / 1024)}MB / ` +
-    `実行の打ち切り: ${Math.round(config.timeoutMs / 1000)}秒`;
-
   const client = new RanaClient(config, browserWorkerFactory);
+
+  // 版は設定ファイルではなく、読み込んだモジュールが返した値を表示する。
+  // 設定ファイルと食い違う場合は警告を出す。
+  void client
+    .getModuleInfo()
+    .then((info) => {
+      el("versions").textContent =
+        `Rana: ${info.version}（${config.mode === "mock" ? "モック" : "wasm"}） / ` +
+        `仕様: Ranuncula ${info.specVersion} / メモリ上限: ${Math.round(config.maxMemoryBytes / 1024 / 1024)}MB / ` +
+        `実行の打ち切り: ${Math.round(config.timeoutMs / 1000)}秒`;
+      if (
+        info.version !== config.ranaVersion ||
+        info.specVersion !== config.specVersion
+      ) {
+        const warning = el("version-warning");
+        warning.hidden = false;
+        warning.textContent =
+          `警告: 設定ファイルの版（Rana ${config.ranaVersion} / 仕様 ${config.specVersion}）と` +
+          `モジュールの版（Rana ${info.version} / 仕様 ${info.specVersion}）が食い違っています`;
+      }
+    })
+    .catch((e: unknown) => {
+      const warning = el("version-warning");
+      warning.hidden = false;
+      warning.textContent = `警告: Rana を読み込めませんでした（${e instanceof Error ? e.message : String(e)}）`;
+    });
   const status = el("status");
   const output = el("output");
   const exitInfo = el("exitinfo");
@@ -61,7 +73,7 @@ async function main(): Promise<void> {
 
   const shared = await readSharedCode(location.hash);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-  const editor = createEditor(el("editor"), shared ?? SAMPLE, () => {
+  const editor = createEditor(el("editor"), shared ?? DEFAULT_CODE, () => {
     clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => void refreshHighlight(), 150);
   });
@@ -212,6 +224,22 @@ async function main(): Promise<void> {
   });
 
   vimBox.addEventListener("change", () => editor.setVimEnabled(vimBox.checked));
+
+  const examplesSelect = el<HTMLSelectElement>("examples");
+  for (const example of EXAMPLES) {
+    const option = document.createElement("option");
+    option.value = example.id;
+    option.textContent = example.title;
+    examplesSelect.append(option);
+  }
+  examplesSelect.addEventListener("change", () => {
+    const example = EXAMPLES.find((e) => e.id === examplesSelect.value);
+    if (!example) return;
+    editor.setCode(example.code);
+    status.textContent = `例「${example.title}」を読み込みました`;
+    examplesSelect.value = "";
+    void refreshHighlight();
+  });
 
   void refreshHighlight();
 }

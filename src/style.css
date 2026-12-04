@@ -33,6 +33,12 @@ h2 {
   font-size: 0.85rem;
 }
 
+.version-warning {
+  color: #d33;
+  font-size: 0.85rem;
+  font-weight: bold;
+}
+
 main {
   display: grid;
   grid-template-columns: 1fr 1fr;

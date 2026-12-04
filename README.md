@@ -10,11 +10,14 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 ## 画面
 
 - コード欄（CodeMirror 6。vim キー操作を切り替え可能）
+- 例の一覧（階乗、`#case` とパターン、`#io` で標準入力、乱数、正規表現。
+  `src/examples.ts`、仕様 Draft 0.17.0 の書き方の慣習に従う）
 - 標準入力欄 / 引数欄（空白区切り、`io.args` 用）
 - 出力欄（`io.print` / `io.println` は通常色、`io.eprint` は赤で、出た順に表示）
 - 診断欄（エラー / 警告。クリックで該当位置へ移動）
 - 実行 / 型検査 / テスト / 停止ボタン
-- 使っている Rana と仕様の版、メモリ上限（256MB）、打ち切り時間（10秒）の表示
+- 使っている Rana と仕様の版（モジュールが返した値）、メモリ上限（256MB）、
+  打ち切り時間（10秒）の表示。設定ファイルの版と食い違う場合は警告も出す
 
 実行は10秒で打ち切ります。打ち切りと停止ボタンは、どちらも Worker ごと
 終了させて新しい Worker を作り直します。
@@ -37,9 +40,11 @@ npm run build # dist/ に静的ファイルを出力
 
 ## モック Rana
 
-モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.16.0 の
+モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.17.0 の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
+モックも本物と同じく `version`（`mock-0.2.0`）と `specVersion`
+（`Draft 0.17.0`）を返します。
 
 `run` / `check` / `test` は決まった応答を返しますが、画面の確認用に
 コメントで引き金を用意しています。
@@ -65,8 +70,8 @@ error の診断を出します。
 ```json
 {
   "mode": "mock",
-  "ranaVersion": "mock-0.1.0",
-  "specVersion": "Draft 0.16.0",
+  "ranaVersion": "mock-0.2.0",
+  "specVersion": "Draft 0.17.0",
   "wasmUrl": "https://github.com/rei78-4e/Ranuncula/releases/download/rana-wasm-0.1.0/rana-wasm.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -74,21 +79,23 @@ error の診断を出します。
 ```
 
 - `mode`: `"mock"` で同梱モック、`"wasm"` で `wasmUrl` から本物を読み込む
-- `ranaVersion` / `specVersion`: 画面に表示する版
+- `ranaVersion` / `specVersion`: 期待する版。画面に表示するのは
+  モジュールが返した版で、ここと食い違う場合は画面に警告を出す
 - `wasmUrl`: wasm 版 Rana を取る URL（GitHub リリースの添付ファイルを想定）
 - `maxMemoryBytes`: `run` に渡すメモリ上限（256MB）
 - `timeoutMs`: 実行の打ち切り（10秒）
 
 ## 本物の wasm 版 Rana への差し替え
 
-1. wasm 版 Rana を ES モジュールとして読み込める形で配る。
-   モジュールは **default export として** 取り決めの4関数
-   （`run` / `check` / `test` / `tokenize`）を持つオブジェクトを返すか、
-   `globalThis.Rana` に置くこと（現状の Worker はこの2通りに対応）。
+1. wasm 版 Rana を ES モジュールとして配る。モジュールは
+   **default export として**、4関数（`run` / `check` / `test` / `tokenize`）と
+   `version` / `specVersion` を持つオブジェクトを返すこと
+   （「Rana との取り決め」参照）。
 2. `rana-config.json` の `mode` を `"wasm"` にし、`wasmUrl` と
    `ranaVersion` / `specVersion` を実際の値に書き換える。
-3. 位置（`from` / `to`）が UTF-16 コード単位であることを本物側でも守る。
-   OCaml 側がバイト位置で返す場合は、変換層が要る（取り決めへの報告参照）。
+   版がモジュールと食い違うと画面に警告が出るので、それで確認できる。
+3. 位置（`from` / `to`）の UTF-16 コード単位への変換は Rana 側で行うこと。
+   playground は変換しない。
 
 調査済みの前提（Rana 側）: 多倍長整数は ocaml-wasm の `zarith_stubs_js`
 （wasm-latest ブランチ）で動作。拡張は公開関数4つだけなのでブラウザの
@@ -122,25 +129,34 @@ npx wrangler pages deploy dist --project-name rana-playground
 プロジェクト作成後、Pages の設定でカスタムドメイン `rana.rei78.cc` を
 割り当ててください。
 
-## Rana との取り決めについて（報告メモ）
+## Rana との取り決め（確定）
 
-作業中に見つけた不足・不都合は、取り決めを変えずに次のとおり報告します
-（詳細は playground の課題として別途共有）。
+playground と wasm 版 Rana の間の取り決めは、次の内容で確定しています。
 
-1. **読み込み方法が未定義**: 「Worker の中で読み込まれ、オブジェクトとして
-   使える」までは決まっているが、そのオブジェクトをどう受け取るか
-   （ES モジュールの default export か、グローバル変数か）が未定義。
-   案: default export を正とし、名前は `Rana` に統一する。
-2. **初期化と版情報の取得手段がない**: 4関数に版を返す口がないため、
-   playground は設定ファイルの値を表示するしかない。wasm 側の版違いを
-   検出できない。案: `run` 等の結果に版を含めるか、5つ目の関数ではなく
-   モジュール export に `version` / `specVersion` を持たせる。
-3. **位置の単位の変換責任が曖昧**: UTF-16 コード単位と決まっているが、
-   OCaml 側の内部位置（バイト位置想定）からの変換を Rana 側が担うのか
-   明記がない。案: 変換は Rana 側の責務と明記する。
-4. **非同期か同期か未定義**: 4関数が Promise を返してよいか未定義。
-   playground は両対応にしている。案: 「同期でも Promise でもよい」と明記。
-5. **`tokenize` の呼び出し頻度**: 色付けのため編集のたびに呼ぶ。
-   大きな入力での応答性は本物で要確認。現状はデバウンスで吸収している。
-6. **`io.exit` の値と `exitCode` の対応、`value` が表示用文字列である点**は
-   取り決めどおりで問題なし。
+1. **配り方と読み込み**: wasm 版 Rana は ES モジュールとして配り、
+   4つの関数（`run` / `check` / `test` / `tokenize`）を持つオブジェクトを
+   **default export** する。playground は Worker の中で
+   `import(wasmUrl)` して、その default export だけを使う
+   （globalThis への対応はしない）。
+2. **版の公開**: モジュールは `version`（Rana の版）と `specVersion`
+   （仕様の版）も公開する。画面に表示する版は、設定ファイルの値ではなく
+   **モジュールが返した値**とする。設定ファイルに書いた版とモジュールの版が
+   食い違う場合は、画面に警告を出す。モックも同じく `version` と
+   `specVersion` を返す。
+3. **位置の単位**: 診断と `tokenize` の位置（`from` / `to`）は
+   UTF-16 コード単位で数える。内部の位置（バイト位置など）から
+   UTF-16 への変換は **Rana の側の責任**とし、playground では変換しない。
+4. **同期・非同期**: 4つの関数は、値をそのまま返しても Promise を
+   返してもよい。playground は両方に対応する。
+5. **入出力の形**（従来どおり）: 入出力はすべて JSON にできる値。
+   `run(source, { stdin, args, maxMemoryBytes })` →
+   `{ events, exitCode, value, diagnostics }`、
+   `check(source)` → `{ diagnostics }`、
+   `test(source)` → `{ results, diagnostics }`、
+   `tokenize(source)` → `{ from, to, kind }` の並び。
+   診断は `{ severity, message, from, to }`。
+
+未確定として残っている点（取り決めは変えず、気づきとして記録）:
+
+- `tokenize` は色付けのため編集のたびに呼ばれる。大きな入力での
+  応答性は本物の wasm 版で要確認（playground 側はデバウンスで吸収）。

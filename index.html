@@ -10,12 +10,19 @@
     <header>
       <h1>Ranuncula Playground</h1>
       <p id="versions" class="versions">読み込み中…</p>
+      <p id="version-warning" class="version-warning" hidden></p>
     </header>
 
     <main>
       <section class="panel editor-panel">
         <div class="panel-head">
           <h2>コード</h2>
+          <label>
+            例:
+            <select id="examples">
+              <option value="">選んで読み込む…</option>
+            </select>
+          </label>
           <label>
             <input type="checkbox" id="autowrap" checked />
             <span>#ns(main …) で自動で包む</span>

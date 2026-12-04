@@ -2,7 +2,7 @@ import { tokenize } from "./tokenize";
 import type {
   CheckResult,
   Diagnostic,
-  RanaApi,
+  RanaModule,
   RunOptions,
   RunResult,
   TestResult,
@@ -79,7 +79,10 @@ function commonDiagnostics(source: string): Diagnostic[] {
   return diagnostics;
 }
 
-export const mockRana: RanaApi = {
+export const mockRana: RanaModule = {
+  version: "mock-0.2.0",
+  specVersion: "Draft 0.17.0",
+
   tokenize(source) {
     return tokenize(source);
   },
@@ -115,6 +118,13 @@ export const mockRana: RanaApi = {
     if (source.includes("io.read-line")) {
       const name = (options.stdin.split(/\r?\n/)[0] ?? "").trim() || "world";
       events.push({ stream: "out", text: `hello, ${name}\n` });
+    } else if (source.includes("io.seed")) {
+      // 乱数の例用: 種が固定なら決まった目を返す
+      events.push({ stream: "out", text: "4\n" });
+    } else if (source.includes("regex.matches?")) {
+      value = "true";
+    } else if (source.includes("describe")) {
+      value = '"many"';
     } else if (source.includes("io.read-all")) {
       events.push({ stream: "out", text: options.stdin });
     } else if (source.includes("io.args")) {

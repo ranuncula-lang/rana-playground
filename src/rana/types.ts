@@ -72,6 +72,18 @@ export interface RanaApi {
   tokenize(source: string): Token[] | Promise<Token[]>;
 }
 
+/**
+ * wasm 版 Rana の ES モジュールが default export するオブジェクト（確定した取り決め）。
+ * 4関数に加えて、版もモジュール自身が公開する。
+ * 画面に表示する版は設定ファイルではなく、こちらの値を使う。
+ */
+export interface RanaModule extends RanaApi {
+  /** Rana 自身の版。 */
+  version: string;
+  /** 対応する仕様の版。 */
+  specVersion: string;
+}
+
 export interface RanaConfig {
   /** "mock" の間は同梱のモック Rana を使う。"wasm" で wasmUrl から読み込む。 */
   mode: "mock" | "wasm";

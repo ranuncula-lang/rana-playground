@@ -33,12 +33,18 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** 読み込んだ Rana モジュールが返した版。画面表示はこちらを使う。 */
+export interface ModuleInfo {
+  version: string;
+  specVersion: string;
+}
+
 export class RanaClient {
   private worker: WorkerLike;
   private pending = new Map<number, Pending>();
   private nextId = 1;
-  private readyPromise: Promise<void>;
-  private readyResolve!: () => void;
+  private readyPromise: Promise<ModuleInfo>;
+  private readyResolve!: (info: ModuleInfo) => void;
   private readyReject!: (err: Error) => void;
   readonly timeoutMs: number;
 
@@ -51,11 +57,16 @@ export class RanaClient {
     this.worker = this.spawn();
   }
 
-  private newReadyPromise(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+  private newReadyPromise(): Promise<ModuleInfo> {
+    return new Promise<ModuleInfo>((resolve, reject) => {
       this.readyResolve = resolve;
       this.readyReject = reject;
     });
+  }
+
+  /** モジュールの版（version / specVersion）を待って返す。 */
+  getModuleInfo(): Promise<ModuleInfo> {
+    return this.readyPromise;
   }
 
   private spawn(): WorkerLike {
@@ -72,9 +83,14 @@ export class RanaClient {
       ok?: boolean;
       result?: unknown;
       message?: string;
+      version?: string;
+      specVersion?: string;
     };
     if (msg.type === "ready") {
-      this.readyResolve();
+      this.readyResolve({
+        version: msg.version ?? "",
+        specVersion: msg.specVersion ?? "",
+      });
       return;
     }
     if (msg.type === "init-error") {

@@ -10,7 +10,7 @@ import type { RanaConfig } from "../src/rana/types";
 const config: RanaConfig = {
   mode: "mock",
   ranaVersion: "test",
-  specVersion: "Draft 0.16.0",
+  specVersion: "Draft 0.17.0",
   wasmUrl: "",
   maxMemoryBytes: 1024,
   timeoutMs: 50,
@@ -29,7 +29,13 @@ class FakeWorker implements WorkerLike {
   postMessage(data: unknown): void {
     const msg = data as { type: string; id?: number; method?: string };
     if (msg.type === "init") {
-      queueMicrotask(() => this.emit({ type: "ready" }));
+      queueMicrotask(() =>
+        this.emit({
+          type: "ready",
+          version: "test-1",
+          specVersion: "Draft 0.17.0",
+        }),
+      );
       return;
     }
     if (msg.type === "call" && !this.hang) {
@@ -56,6 +62,14 @@ describe("Worker クライアント（打ち切りと停止）", () => {
   it("応答が返れば解決する", async () => {
     const client = new RanaClient(config, () => new FakeWorker(false));
     await expect(client.check("x")).resolves.toEqual({ method: "check" });
+  });
+
+  it("モジュールが返した版（version / specVersion）が取れる", async () => {
+    const client = new RanaClient(config, () => new FakeWorker(false));
+    await expect(client.getModuleInfo()).resolves.toEqual({
+      version: "test-1",
+      specVersion: "Draft 0.17.0",
+    });
   });
 
   it("制限時間を超えると Worker ごと終了し、作り直して次は使える", async () => {

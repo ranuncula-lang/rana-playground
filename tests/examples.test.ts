@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { EXAMPLES } from "../src/examples";
+import { mockRana } from "../src/rana/mock";
+import { tokenize } from "../src/rana/tokenize";
+
+const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
+
+describe("例の一覧（仕様 Draft 0.17.0 の書き方）", () => {
+  it("例が5つあり、すべて #ns(main で始まる", () => {
+    expect(EXAMPLES.map((e) => e.id)).toEqual([
+      "fact",
+      "case",
+      "io",
+      "random",
+      "regex",
+    ]);
+    for (const e of EXAMPLES) expect(e.code.startsWith("#ns(main")).toBe(true);
+  });
+
+  it("どの例にも if という語は出てこない（分岐は #case）", () => {
+    for (const e of EXAMPLES) {
+      const words = tokenize(e.code).map((t) => e.code.slice(t.from, t.to));
+      expect(words).not.toContain("if");
+    }
+    expect(EXAMPLES.find((e) => e.id === "fact")?.code).toContain("#case(");
+  });
+
+  it("古い名前（? なしの io.exists / regex.matches / int.eq）が出てこない", () => {
+    for (const e of EXAMPLES) {
+      expect(e.code).not.toMatch(/io\.exists([^?]|$)/);
+      expect(e.code).not.toMatch(/regex\.matches([^?]|$)/);
+      expect(e.code).not.toMatch(/int\.eq([^?]|$)/);
+    }
+    expect(EXAMPLES.find((e) => e.id === "regex")?.code).toContain(
+      "regex.matches?",
+    );
+  });
+
+  it("階乗の例: #case の2つ目のアームが1つ目と開始位置を揃えている", () => {
+    const lines = EXAMPLES.find((e) => e.id === "fact")!.code.split("\n");
+    const first = lines.find((l) => l.includes("(true ,"))!;
+    const second = lines.find((l) => l.includes("(false ,"))!;
+    expect(second.indexOf("(false")).toBe(first.indexOf("(true"));
+  });
+
+  it("モックで実行できる（階乗は 120、正規表現は true）", async () => {
+    const fact = await mockRana.run(
+      EXAMPLES.find((e) => e.id === "fact")!.code,
+      opts,
+    );
+    expect(fact.value).toBe("120");
+    const regex = await mockRana.run(
+      EXAMPLES.find((e) => e.id === "regex")!.code,
+      opts,
+    );
+    expect(regex.value).toBe("true");
+    const io = await mockRana.run(EXAMPLES.find((e) => e.id === "io")!.code, opts);
+    expect(io.events).toEqual([{ stream: "out", text: "hello, rei\n" }]);
+    const random = await mockRana.run(
+      EXAMPLES.find((e) => e.id === "random")!.code,
+      opts,
+    );
+    expect(random.events[0].text).toMatch(/^[1-6]\n$/);
+  });
+});
