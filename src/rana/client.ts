@@ -1,0 +1,154 @@
+import type { RanaApi, RanaConfig } from "./types";
+
+// Worker との通信クライアント。
+// - 実行が制限時間（既定10秒）を超えたら Worker ごと終了し、作り直す。
+// - 停止ボタンでも同じく Worker ごと終了し、作り直す。
+
+export class RanaTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`実行が ${Math.round(timeoutMs / 1000)} 秒を超えたため、打ち切りました`);
+    this.name = "RanaTimeoutError";
+  }
+}
+
+export class RanaStoppedError extends Error {
+  constructor() {
+    super("停止しました");
+    this.name = "RanaStoppedError";
+  }
+}
+
+export interface WorkerLike {
+  postMessage(data: unknown): void;
+  terminate(): void;
+  addEventListener(
+    type: "message",
+    listener: (ev: { data: unknown }) => void,
+  ): void;
+}
+
+interface Pending {
+  resolve(value: never): void;
+  reject(err: Error): void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export class RanaClient {
+  private worker: WorkerLike;
+  private pending = new Map<number, Pending>();
+  private nextId = 1;
+  private readyPromise: Promise<void>;
+  private readyResolve!: () => void;
+  private readyReject!: (err: Error) => void;
+  readonly timeoutMs: number;
+
+  constructor(
+    private config: RanaConfig,
+    private factory: () => WorkerLike,
+  ) {
+    this.timeoutMs = config.timeoutMs;
+    this.readyPromise = this.newReadyPromise();
+    this.worker = this.spawn();
+  }
+
+  private newReadyPromise(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.readyResolve = resolve;
+      this.readyReject = reject;
+    });
+  }
+
+  private spawn(): WorkerLike {
+    const worker = this.factory();
+    worker.addEventListener("message", (ev) => this.onMessage(ev.data));
+    worker.postMessage({ type: "init", config: this.config });
+    return worker;
+  }
+
+  private onMessage(data: unknown): void {
+    const msg = data as {
+      type: string;
+      id?: number;
+      ok?: boolean;
+      result?: unknown;
+      message?: string;
+    };
+    if (msg.type === "ready") {
+      this.readyResolve();
+      return;
+    }
+    if (msg.type === "init-error") {
+      this.readyReject(new Error(msg.message ?? "Rana の読み込みに失敗しました"));
+      return;
+    }
+    if (msg.type === "result" && msg.id !== undefined) {
+      const pending = this.pending.get(msg.id);
+      if (!pending) return;
+      this.pending.delete(msg.id);
+      clearTimeout(pending.timer);
+      if (msg.ok) pending.resolve(msg.result as never);
+      else pending.reject(new Error(msg.message ?? "Rana でエラーが起きました"));
+    }
+  }
+
+  /** Worker を終了して作り直し、待ち中の呼び出しをすべて err で終わらせる。 */
+  private restart(err: Error): void {
+    const pendings = [...this.pending.values()];
+    this.pending.clear();
+    for (const p of pendings) {
+      clearTimeout(p.timer);
+      p.reject(err);
+    }
+    this.worker.terminate();
+    this.readyPromise = this.newReadyPromise();
+    this.worker = this.spawn();
+  }
+
+  /** 停止ボタン: 実行中の処理を Worker ごと止める。 */
+  stop(): void {
+    this.restart(new RanaStoppedError());
+  }
+
+  async call<T>(
+    method: keyof RanaApi,
+    args: unknown[],
+    timeoutMs: number = this.timeoutMs,
+  ): Promise<T> {
+    await this.readyPromise;
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.restart(new RanaTimeoutError(timeoutMs));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: resolve as (v: never) => void,
+        reject,
+        timer,
+      });
+      this.worker.postMessage({ type: "call", id, method, args });
+    });
+  }
+
+  run(...args: Parameters<RanaApi["run"]>): Promise<Awaited<ReturnType<RanaApi["run"]>>> {
+    return this.call("run", args);
+  }
+  check(...args: Parameters<RanaApi["check"]>): Promise<Awaited<ReturnType<RanaApi["check"]>>> {
+    return this.call("check", args);
+  }
+  test(...args: Parameters<RanaApi["test"]>): Promise<Awaited<ReturnType<RanaApi["test"]>>> {
+    return this.call("test", args);
+  }
+  tokenize(
+    ...args: Parameters<RanaApi["tokenize"]>
+  ): Promise<Awaited<ReturnType<RanaApi["tokenize"]>>> {
+    // 色付けは応答が遅れても Worker を作り直さないよう、長めに待つ。
+    return this.call("tokenize", args, Math.max(this.timeoutMs, 30_000));
+  }
+}
+
+/** ブラウザ用: 本物の Web Worker を作るファクトリ。 */
+export function browserWorkerFactory(): WorkerLike {
+  return new Worker(new URL("./worker.ts", import.meta.url), {
+    type: "module",
+  }) as unknown as WorkerLike;
+}

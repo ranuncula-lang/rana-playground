@@ -1,0 +1,181 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", sans-serif;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 1100px;
+  padding: 1rem;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+h1 {
+  font-size: 1.3rem;
+  margin: 0.5rem 0;
+}
+
+h2 {
+  font-size: 1rem;
+  margin: 0.8rem 0 0.4rem;
+}
+
+.versions,
+.status,
+.exitinfo {
+  color: gray;
+  font-size: 0.85rem;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+@media (max-width: 800px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+}
+
+.panel {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 8px;
+  padding: 0.8rem;
+}
+
+.editor-panel {
+  grid-column: 1 / -1;
+}
+
+.panel-head {
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+#editor {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  min-height: 320px;
+}
+
+#editor .cm-editor {
+  min-height: 320px;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  flex-wrap: wrap;
+}
+
+button {
+  padding: 0.45rem 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+textarea,
+input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.output {
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 6rem;
+  font-family: ui-monospace, monospace;
+}
+
+.output .err {
+  color: #d33;
+}
+
+.diagnostics,
+.tests {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.diagnostics li,
+.tests li {
+  padding: 0.3rem 0.5rem;
+  border-radius: 4px;
+  margin-bottom: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.diagnostics li.error {
+  background: color-mix(in srgb, #d33 15%, transparent);
+  cursor: pointer;
+}
+
+.diagnostics li.warning {
+  background: color-mix(in srgb, #e90 18%, transparent);
+  cursor: pointer;
+}
+
+.tests li.pass {
+  background: color-mix(in srgb, #2a2 15%, transparent);
+}
+
+.tests li.fail {
+  background: color-mix(in srgb, #d33 15%, transparent);
+}
+
+/* tokenize の kind に対応する色付け */
+.tok-comment,
+.tok-doc-comment {
+  color: #8a8a8a;
+  font-style: italic;
+}
+.tok-string {
+  color: #a50;
+}
+.tok-escape {
+  color: #d07;
+  font-weight: bold;
+}
+.tok-number {
+  color: #164;
+}
+.tok-type {
+  color: #05a;
+  font-weight: bold;
+}
+.tok-sugar {
+  color: #90c;
+  font-weight: bold;
+}
+.tok-positional {
+  color: #e60;
+}
+.tok-wildcard {
+  color: #999;
+}
+.tok-private {
+  color: #777;
+  font-style: italic;
+}
+.tok-symbol {
+  color: #555;
+}
+
+.cm-diagnostic-error {
+  text-decoration: underline wavy #d33 1px;
+}
+.cm-diagnostic-warning {
+  text-decoration: underline wavy #e90 1px;
+}

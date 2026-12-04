@@ -1,0 +1,11 @@
+# Cloudflare Workers（静的アセット）用。
+# Pages を使う場合はこのファイルは不要（README 参照）。
+name = "rana-playground"
+compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./dist"
+
+[[routes]]
+pattern = "rana.rei78.cc"
+custom_domain = true

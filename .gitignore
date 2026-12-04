@@ -1,0 +1,4 @@
+node_modules/
+dist/
+*.log
+.muse-github-snapshot-sync.json
