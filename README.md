@@ -4,23 +4,33 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は、本物の wasm 版 Rana がまだないため、取り決めに合わせた
-**モック Rana**（JavaScript 製）で動いています。
+現在は **本物の wasm 版 Rana 0.18.0**（仕様 Draft 0.18.0）で動いています。
+Rana の成果物はビルド時に GitHub リリースから取得して同梱します
+（実行時に GitHub からは読みません）。試験用のモック Rana
+（JavaScript 製）も残してあり、設定で切り替えられます。
 
 ## 画面
 
 - コード欄（CodeMirror 6。vim キー操作を切り替え可能）
 - 例の一覧（階乗、`#case` とパターン、`#io` で標準入力、乱数、正規表現。
-  `src/examples.ts`、仕様 Draft 0.17.0 の書き方の慣習に従う）
+  `src/examples.ts`、仕様 Draft 0.18.0 の書き方の慣習に従う）
 - 標準入力欄 / 引数欄（空白区切り、`io.args` 用）
 - 出力欄（`io.print` / `io.println` は通常色、`io.eprint` は赤で、出た順に表示）
-- 診断欄（エラー / 警告。クリックで該当位置へ移動）
+- 診断欄（エラー / 警告。クリックで該当位置へ移動。
+  実行時のエラーなど位置のない診断（`from` と `to` が 0）は、
+  位置を示さず下線も引かない）
 - 実行 / 型検査 / テスト / 停止ボタン
 - 使っている Rana と仕様の版（モジュールが返した値）、メモリ上限（256MB）、
   打ち切り時間（10秒）の表示。設定ファイルの版と食い違う場合は警告も出す
 
 実行は10秒で打ち切ります。打ち切りと停止ボタンは、どちらも Worker ごと
 終了させて新しい Worker を作り直します。
+
+Worker の中では Rana はメモリ使用量を測れないため、深い再帰は
+「メモリが足りません」の実行時エラーで止まりますが、大きなデータを
+作るプログラムでは Worker ごと落ちることがあります。その場合は
+Worker の異常終了を検知して「メモリが足りないか、実行が異常終了
+しました」と表示し、Worker を作り直すので、続けて実行できます。
 
 入力が `#ns(` で始まらない場合は、`#ns(main main : 入力 )` の形に自動で
 包んで実行するモードがあります（切り替え可能）。診断の位置は、包んだ
@@ -32,19 +42,30 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 ## 開発
 
 ```sh
-npm install   # .npmrc で legacy-peer-deps を有効にしている
-npm run dev   # 開発サーバ
-npm test      # 自動テスト（vitest）
-npm run build # dist/ に静的ファイルを出力
+npm install        # .npmrc で legacy-peer-deps を有効にしている
+npm run dev        # 開発サーバ（起動前に Rana の成果物を取得する）
+npm test           # 自動テスト（vitest、モックで回す）
+npm run build      # dist/ に静的ファイルを出力（前に Rana の成果物を取得）
+npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22 以降）
 ```
+
+`npm run build` と `npm run dev` の前には `scripts/fetch-rana.mjs` が
+自動で走り、`public/rana-config.json` の `ranaVersion` が指すリリース
+（rei78-4e/Ranuncula のタグ `v<版>`）から成果物4つ
+（`rana.js` / `rana_web.js` / `code-*.wasm` / `regex.wasm`）を取得して
+`public/rana/` に置きます。取得済みなら何もしません。
+`public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
 
-モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.17.0 の
+モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.18.0 の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.2.0`）と `specVersion`
-（`Draft 0.17.0`）を返します。
+モックも本物と同じく `version`（`mock-0.18.0`）と `specVersion`
+（`Draft 0.18.0`）を返します。モックで動かす場合は設定ファイルの
+`mode` を `"mock"` にしてください（版はモックのものが表示され、
+本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
+モック動作の確認として想定どおりです）。
 
 `run` / `check` / `test` は決まった応答を返しますが、画面の確認用に
 コメントで引き金を用意しています。
@@ -69,43 +90,55 @@ error の診断を出します。
 
 ```json
 {
-  "mode": "mock",
-  "ranaVersion": "mock-0.2.0",
-  "specVersion": "Draft 0.17.0",
-  "wasmUrl": "https://github.com/rei78-4e/Ranuncula/releases/download/rana-wasm-0.1.0/rana-wasm.js",
+  "mode": "wasm",
+  "ranaVersion": "0.18.0",
+  "specVersion": "Draft 0.18.0",
+  "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
 }
 ```
 
-- `mode`: `"mock"` で同梱モック、`"wasm"` で `wasmUrl` から本物を読み込む
-- `ranaVersion` / `specVersion`: 期待する版。画面に表示するのは
+- `mode`: `"wasm"` で本物、`"mock"` で同梱モックを読み込む
+- `ranaVersion` / `specVersion`: 期待する版。**Rana の版を書く場所は
+  このファイルだけ**で、ビルド時の取得（`scripts/fetch-rana.mjs`）も
+  この `ranaVersion` からリリースのタグを決める。画面に表示するのは
   モジュールが返した版で、ここと食い違う場合は画面に警告を出す
-- `wasmUrl`: wasm 版 Rana を取る URL（GitHub リリースの添付ファイルを想定）
+- `wasmUrl`: 同梱した `rana.js` の場所。ページの URL から解決して
+  Worker に渡す。`rana.js` は自分の場所から `rana_web.js` と
+  `code-*.wasm`、`regex.wasm` を読むので、4つを同じフォルダに置く
 - `maxMemoryBytes`: `run` に渡すメモリ上限（256MB）
 - `timeoutMs`: 実行の打ち切り（10秒）
 
-## 本物の wasm 版 Rana への差し替え
+## Rana の版を上げるとき
 
-1. wasm 版 Rana を ES モジュールとして配る。モジュールは
-   **default export として**、4関数（`run` / `check` / `test` / `tokenize`）と
-   `version` / `specVersion` を持つオブジェクトを返すこと
-   （「Rana との取り決め」参照）。
-2. `rana-config.json` の `mode` を `"wasm"` にし、`wasmUrl` と
-   `ranaVersion` / `specVersion` を実際の値に書き換える。
-   版がモジュールと食い違うと画面に警告が出るので、それで確認できる。
-3. 位置（`from` / `to`）の UTF-16 コード単位への変換は Rana 側で行うこと。
-   playground は変換しない。
+1. `public/rana-config.json` の `ranaVersion` と `specVersion` を
+   新しい版に書き換える（変更はこの1ファイルだけ）。
+2. `npm run build` で新しいリリースの成果物が取得され、`dist/` に
+   同梱される。版がモジュールと食い違うと画面に警告が出るので、
+   それで確認できる。
+3. 差し替え前に `npm run verify-rana` で取り決め（4関数、版、
+   UTF-16 の位置、対になっていないサロゲートの扱い、ブラウザで
+   使えない入出力の値）を確認する。
 
-調査済みの前提（Rana 側）: 多倍長整数は ocaml-wasm の `zarith_stubs_js`
-（wasm-latest ブランチ）で動作。拡張は公開関数4つだけなのでブラウザの
-WebAssembly 機構に差し替え済み。試作 wasm 版は約1.4MB、Node で
-448件中440件のテストが通過（残りは WASI を使う拡張と `io.run` で、
-どちらもブラウザでは使わない）。速さはネイティブの約1.6倍の時間。
+位置（`from` / `to`）の UTF-16 コード単位への変換は Rana 側の責任で、
+playground は変換しません。
 
 ## Cloudflare への置き方（rana.rei78.cc）
 
-静的ファイルだけなので、どちらでも動きます。
+静的ファイルだけなので、どちらでも動きます。配置側の設定は次のとおりです。
+
+- **ビルドの命令**: `npm run build`
+  （`prebuild` で Rana の成果物を GitHub リリースから取得してから
+  Vite がビルドします。ビルド環境から github.com への通信が必要です）
+- **出力のフォルダ**: `dist/`
+- **wasm の MIME 型**: `dist/rana/*.wasm` は `application/wasm` で
+  配信してください。同梱の `public/_headers`（ビルドで `dist/_headers`
+  になる）が `/rana/*.wasm` に `Content-Type: application/wasm` を
+  指定しているので、Workers / Pages のどちらでもそのまま効きます。
+  念のため配置後に `curl -I https://rana.rei78.cc/rana/regex.wasm` で
+  `content-type: application/wasm` が返ることを確認してください
+  （`rana.js` が `fetch` で読むため、MIME 型が違うと読み込みに失敗します）。
 
 ### Workers（静的アセット）
 
@@ -127,7 +160,8 @@ npx wrangler pages deploy dist --project-name rana-playground
 ```
 
 プロジェクト作成後、Pages の設定でカスタムドメイン `rana.rei78.cc` を
-割り当ててください。
+割り当ててください。Pages の Git 連携で置く場合は、ビルドコマンドに
+`npm run build`、出力ディレクトリに `dist` を指定します。
 
 ## Rana との取り決め（確定）
 
@@ -155,8 +189,22 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    `test(source)` → `{ results, diagnostics }`、
    `tokenize(source)` → `{ from, to, kind }` の並び。
    診断は `{ severity, message, from, to }`。
+6. **位置のない診断**: 実行時のエラーなど位置を持たない診断は、
+   `from` と `to` を 0 にして返す。playground は位置なしとして表示し、
+   下線は引かない（末尾位置のエラーは `from == to` でも 0 でない値で来る）。
+7. **ソースの文字コード**（仕様 Draft 0.18.0）: 対になっていない
+   サロゲートを含むソースは `check` / `run` で構文エラーになる。
+   `tokenize` はエラーにせず色付けを続ける。引数と標準入力の
+   対になっていないサロゲートは U+FFFD になる（どちらも Rana 側の処理）。
 
-未確定として残っている点（取り決めは変えず、気づきとして記録）:
+Rana 0.18.0 で確かめた数値と、取り決めとの差異（Rana 側の話として記録）:
 
-- `tokenize` は色付けのため編集のたびに呼ばれる。大きな入力での
-  応答性は本物の wasm 版で要確認（playground 側はデバウンスで吸収）。
+- 起動（モジュールの読み込み）: Node で約37ms。
+- `tokenize`: 1,000行（約31,000文字）で約11〜67ms。編集のたびの
+  呼び出しは 150ms のデバウンスで吸収できている。
+- **`tokenize` が大きな入力で例外になる**: 新しいプロセスで測ると
+  約47,000文字（1,500行）を超えたあたりから
+  `RangeError: Maximum call stack size exceeded` を投げる
+  （約31,000文字では正常）。playground 側の対策として、ソースが
+  40,000文字を超えたら `tokenize` を呼ばず色付けをしない
+  （実行・型検査はそのまま動く）。根本対応は Rana 側。

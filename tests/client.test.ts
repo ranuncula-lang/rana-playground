@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   RanaClient,
+  RanaCrashError,
   RanaStoppedError,
   RanaTimeoutError,
   type WorkerLike,
@@ -10,7 +11,7 @@ import type { RanaConfig } from "../src/rana/types";
 const config: RanaConfig = {
   mode: "mock",
   ranaVersion: "test",
-  specVersion: "Draft 0.17.0",
+  specVersion: "Draft 0.18.0",
   wasmUrl: "",
   maxMemoryBytes: 1024,
   timeoutMs: 50,
@@ -19,12 +20,33 @@ const config: RanaConfig = {
 class FakeWorker implements WorkerLike {
   terminated = false;
   private listeners: ((ev: { data: unknown }) => void)[] = [];
+  private errorListeners: ((ev: { message?: string }) => void)[] = [];
   constructor(private hang: boolean) {}
   addEventListener(
-    _type: "message",
+    type: "message",
     listener: (ev: { data: unknown }) => void,
+  ): void;
+  addEventListener(
+    type: "error",
+    listener: (ev: { message?: string }) => void,
+  ): void;
+  addEventListener(type: "messageerror", listener: () => void): void;
+  addEventListener(
+    type: string,
+    listener: ((ev: { data: unknown }) => void) &
+      ((ev: { message?: string }) => void),
   ): void {
-    this.listeners.push(listener);
+    if (type === "message") {
+      this.listeners.push(listener as (ev: { data: unknown }) => void);
+    } else {
+      this.errorListeners.push(
+        listener as (ev: { message?: string }) => void,
+      );
+    }
+  }
+  /** Worker の異常終了（error イベント）を起こす。 */
+  simulateError(): void {
+    for (const l of this.errorListeners) l({ message: "Worker が落ちた" });
   }
   postMessage(data: unknown): void {
     const msg = data as { type: string; id?: number; method?: string };
@@ -33,7 +55,7 @@ class FakeWorker implements WorkerLike {
         this.emit({
           type: "ready",
           version: "test-1",
-          specVersion: "Draft 0.17.0",
+          specVersion: "Draft 0.18.0",
         }),
       );
       return;
@@ -68,7 +90,7 @@ describe("Worker クライアント（打ち切りと停止）", () => {
     const client = new RanaClient(config, () => new FakeWorker(false));
     await expect(client.getModuleInfo()).resolves.toEqual({
       version: "test-1",
-      specVersion: "Draft 0.17.0",
+      specVersion: "Draft 0.18.0",
     });
   });
 
@@ -84,6 +106,28 @@ describe("Worker クライアント（打ち切りと停止）", () => {
     await expect(client.run("hang", { stdin: "", args: [], maxMemoryBytes: 1 })).rejects.toBeInstanceOf(
       RanaTimeoutError,
     );
+    expect(workers[0].terminated).toBe(true);
+    expect(workers.length).toBe(2); // 作り直されている
+    await expect(client.check("x")).resolves.toEqual({ method: "check" });
+  });
+
+  it("Worker が異常終了したら待ち中を異常終了で終わらせ、作り直して次は使える", async () => {
+    const workers: FakeWorker[] = [];
+    let first = true;
+    const client = new RanaClient(config, () => {
+      const w = new FakeWorker(first);
+      first = false;
+      workers.push(w);
+      return w;
+    });
+    const pending = client.run("hang", {
+      stdin: "",
+      args: [],
+      maxMemoryBytes: 1,
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    workers[0].simulateError();
+    await expect(pending).rejects.toBeInstanceOf(RanaCrashError);
     expect(workers[0].terminated).toBe(true);
     expect(workers.length).toBe(2); // 作り直されている
     await expect(client.check("x")).resolves.toEqual({ method: "check" });

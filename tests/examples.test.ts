@@ -5,7 +5,7 @@ import { tokenize } from "../src/rana/tokenize";
 
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
-describe("例の一覧（仕様 Draft 0.17.0 の書き方）", () => {
+describe("例の一覧（仕様 Draft 0.18.0 の書き方）", () => {
   it("例が5つあり、すべて #ns(main で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
       "fact",

@@ -18,6 +18,18 @@ export class RanaStoppedError extends Error {
   }
 }
 
+/**
+ * Worker が異常終了した（error イベントなど）。
+ * 大きなデータを作るプログラムでは、Rana が「メモリが足りません」で
+ * 止まれず Worker ごと落ちることがある。その場合は作り直して次に備える。
+ */
+export class RanaCrashError extends Error {
+  constructor() {
+    super("メモリが足りないか、実行が異常終了しました（Worker を作り直しました）");
+    this.name = "RanaCrashError";
+  }
+}
+
 export interface WorkerLike {
   postMessage(data: unknown): void;
   terminate(): void;
@@ -25,6 +37,8 @@ export interface WorkerLike {
     type: "message",
     listener: (ev: { data: unknown }) => void,
   ): void;
+  addEventListener(type: "error", listener: (ev: { message?: string }) => void): void;
+  addEventListener(type: "messageerror", listener: () => void): void;
 }
 
 interface Pending {
@@ -72,6 +86,13 @@ export class RanaClient {
   private spawn(): WorkerLike {
     const worker = this.factory();
     worker.addEventListener("message", (ev) => this.onMessage(ev.data));
+    // Worker の異常終了（メモリ不足で Worker ごと落ちる場合など）を検知して、
+    // 待ち中の呼び出しを異常終了として終わらせ、Worker を作り直す。
+    const onCrash = () => {
+      if (this.worker === worker) this.restart(new RanaCrashError());
+    };
+    worker.addEventListener("error", onCrash);
+    worker.addEventListener("messageerror", onCrash);
     worker.postMessage({ type: "init", config: this.config });
     return worker;
   }
@@ -115,6 +136,8 @@ export class RanaClient {
       clearTimeout(p.timer);
       p.reject(err);
     }
+    // 読み込み完了を待っている呼び出しも終わらせる（解決済みなら何も起きない）。
+    this.readyReject(err);
     this.worker.terminate();
     this.readyPromise = this.newReadyPromise();
     this.worker = this.spawn();

@@ -1,4 +1,6 @@
 node_modules/
 dist/
+# Rana の wasm 成果物はビルド時に取得する（scripts/fetch-rana.mjs）
+public/rana/
 *.log
 .muse-github-snapshot-sync.json

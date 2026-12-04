@@ -20,6 +20,18 @@ export const TOKEN_CLASS: Record<TokenKind, string> = {
   symbol: "tok-symbol",
 };
 
+/**
+ * tokenize を呼ぶソースの大きさの上限（UTF-16 コード単位）。
+ * 本物の Rana の tokenize は、数万文字を超えると JS のスタック溢れで
+ * 例外になることが確かめられている（Rana 0.18.0、約47,000文字で再現）。
+ * それより大きい入力では色付けを諦める（実行や型検査には影響しない）。
+ */
+export const TOKENIZE_MAX_CHARS = 40_000;
+
+export function shouldTokenize(code: string): boolean {
+  return code.length <= TOKENIZE_MAX_CHARS;
+}
+
 const setTokens = StateEffect.define<Token[]>();
 const setDiagnostics = StateEffect.define<Diagnostic[]>();
 

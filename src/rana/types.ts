@@ -30,6 +30,15 @@ export interface Diagnostic {
   to: number;
 }
 
+/**
+ * 位置のない診断かどうか。実行時のエラーなどは from と to が 0 で来る。
+ * その場合は先頭に下線を引かず、位置なしの診断として表示する。
+ * （末尾位置のエラーは from == to でも 0 でない値で来るので、位置ありとして扱う。）
+ */
+export function isPositionless(d: Diagnostic): boolean {
+  return d.from === 0 && d.to === 0;
+}
+
 export interface OutputEvent {
   stream: "out" | "err";
   text: string;

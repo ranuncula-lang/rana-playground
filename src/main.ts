@@ -1,15 +1,20 @@
-import { createEditor } from "./editor";
+import { createEditor, shouldTokenize } from "./editor";
 import { DEFAULT_CODE, EXAMPLES } from "./examples";
 import { RanaClient, browserWorkerFactory } from "./rana/client";
-import type { Diagnostic, RanaConfig, RunResult } from "./rana/types";
+import {
+  isPositionless,
+  type Diagnostic,
+  type RanaConfig,
+  type RunResult,
+} from "./rana/types";
 import { encodeShareCode, readSharedCode } from "./share";
 import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
-  mode: "mock",
-  ranaVersion: "mock-0.2.0",
-  specVersion: "Draft 0.17.0",
-  wasmUrl: "",
+  mode: "wasm",
+  ranaVersion: "0.18.0",
+  specVersion: "Draft 0.18.0",
+  wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,
 };
@@ -21,13 +26,20 @@ function el<T extends HTMLElement>(id: string): T {
 }
 
 async function loadConfig(): Promise<RanaConfig> {
+  let config = DEFAULT_CONFIG;
   try {
     const res = await fetch("./rana-config.json");
-    if (!res.ok) return DEFAULT_CONFIG;
-    return { ...DEFAULT_CONFIG, ...(await res.json()) };
+    if (res.ok) config = { ...DEFAULT_CONFIG, ...(await res.json()) };
   } catch {
-    return DEFAULT_CONFIG;
+    // 設定が読めなければ既定値で続ける
   }
+  // wasmUrl はページの URL から解決した絶対 URL にしておく。
+  // Worker の中では相対 URL の基準が Worker 自身の場所になってしまうため。
+  // rana.js は自分の場所から rana_web.js と wasm を読むので、この解決で足りる。
+  if (config.mode === "wasm" && config.wasmUrl) {
+    config = { ...config, wasmUrl: new URL(config.wasmUrl, location.href).href };
+  }
+  return config;
 }
 
 async function main(): Promise<void> {
@@ -79,8 +91,11 @@ async function main(): Promise<void> {
   });
 
   async function refreshHighlight(): Promise<void> {
+    const code = editor.getCode();
+    // 大きすぎる入力では tokenize を呼ばない（editor.ts の上限の注記を参照）。
+    if (!shouldTokenize(code)) return;
     try {
-      const tokens = await client.tokenize(editor.getCode());
+      const tokens = await client.tokenize(code);
       editor.applyTokens(tokens);
     } catch {
       // 色付けの失敗は致命的でないので無視する
@@ -110,8 +125,15 @@ async function main(): Promise<void> {
     for (const d of diagnostics) {
       const li = document.createElement("li");
       li.className = d.severity;
-      li.textContent = `${d.severity === "error" ? "エラー" : "警告"}: ${d.message}（位置 ${d.from}）`;
-      li.addEventListener("click", () => editor.gotoPosition(d.from));
+      const label = `${d.severity === "error" ? "エラー" : "警告"}: ${d.message}`;
+      // 位置のない診断（実行時のエラーなど、from と to が 0）は位置を示さない。
+      // エディタ側の下線も、範囲がないので引かれない（editor.ts 参照）。
+      if (isPositionless(d)) {
+        li.textContent = label;
+      } else {
+        li.textContent = `${label}（位置 ${d.from}）`;
+        li.addEventListener("click", () => editor.gotoPosition(d.from));
+      }
       diagnosticsList.append(li);
     }
   }

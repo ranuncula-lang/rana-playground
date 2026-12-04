@@ -1,0 +1,3 @@
+# wasm の MIME 型を明示する（Cloudflare の静的配信で application/wasm になるように）。
+/rana/*.wasm
+  Content-Type: application/wasm
