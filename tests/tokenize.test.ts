@@ -49,6 +49,14 @@ describe("tokenize（仕様 Draft 0.17.0 の字句規則）", () => {
     ]);
   });
 
+  it("範囲を超える Float リテラルも数値（0.17.0: IEEE 754 で丸める）", () => {
+    const tokens = kinds("1e400 1e-400");
+    expect(tokens).toEqual([
+      ["1e400", "number"],
+      ["1e-400", "number"],
+    ]);
+  });
+
   it("型の世界: 大文字で始まる名前と ->", () => {
     const tokens = kinds("-> Int Bool a");
     expect(tokens).toContainEqual(["->", "type"]);
