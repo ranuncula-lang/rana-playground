@@ -70,6 +70,8 @@ export interface TestCaseResult {
 
 export interface TestResult {
   results: TestCaseResult[];
+  /** 全体が成功なら 0、失敗があれば 1（Rana 0.22 から返る。モックも返す）。 */
+  exitCode?: number;
   diagnostics: Diagnostic[];
 }
 

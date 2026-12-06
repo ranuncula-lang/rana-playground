@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { shouldTokenize, TOKENIZE_MAX_CHARS } from "../src/editor";
 import { mockRana } from "../src/rana/mock";
 import { isPositionless, type Diagnostic } from "../src/rana/types";
 
@@ -59,12 +58,5 @@ describe("位置のない診断の判定", () => {
 
   it("範囲のある診断は位置あり", () => {
     expect(isPositionless(diag(0, 5))).toBe(false);
-  });
-});
-
-describe("tokenize を呼ぶ大きさの上限", () => {
-  it("上限以下は呼び、上限を超えたら呼ばない", () => {
-    expect(shouldTokenize("x".repeat(TOKENIZE_MAX_CHARS))).toBe(true);
-    expect(shouldTokenize("x".repeat(TOKENIZE_MAX_CHARS + 1))).toBe(false);
   });
 });

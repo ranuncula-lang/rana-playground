@@ -5,14 +5,20 @@ import { tokenize } from "../src/rana/tokenize";
 
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
-describe("例の一覧（仕様 Draft 0.18.0 の書き方）", () => {
-  it("例が5つあり、すべて #ns(main で始まる", () => {
+describe("例の一覧（仕様 Draft 0.22 の書き方）", () => {
+  it("例が11件あり、すべて #ns(main で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
       "fact",
       "case",
       "io",
       "random",
       "regex",
+      "pipe",
+      "text",
+      "map",
+      "set",
+      "fmt",
+      "path",
     ]);
     for (const e of EXAMPLES) expect(e.code.startsWith("#ns(main")).toBe(true);
   });
@@ -34,6 +40,23 @@ describe("例の一覧（仕様 Draft 0.18.0 の書き方）", () => {
     expect(EXAMPLES.find((e) => e.id === "regex")?.code).toContain(
       "regex.matches?",
     );
+  });
+
+  it("#pipe の例: 段の開始位置が揃っている", () => {
+    const lines = EXAMPLES.find((e) => e.id === "pipe")!.code.split("\n");
+    const first = lines.find((l) => l.includes("(list.range"))!;
+    const second = lines.find((l) => l.includes("(list.filter"))!;
+    const last = lines.find((l) => l.includes("list.sum"))!;
+    expect(second.indexOf("(list.filter")).toBe(first.indexOf("(list.range"));
+    expect(last.indexOf("list.sum")).toBe(first.indexOf("(list.range"));
+  });
+
+  it("#map の例: (pair …) の開始位置が揃っている", () => {
+    const lines = EXAMPLES.find((e) => e.id === "map")!.code.split("\n");
+    const pairs = lines.filter((l) => l.includes("(pair"));
+    expect(pairs).toHaveLength(3);
+    const at = pairs[0].indexOf("(pair");
+    for (const l of pairs) expect(l.indexOf("(pair")).toBe(at);
   });
 
   it("階乗の例: #case の2つ目のアームが1つ目と開始位置を揃えている", () => {

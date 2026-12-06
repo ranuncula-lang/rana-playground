@@ -1,18 +1,19 @@
 import type { Token } from "./types";
 
-// 仕様 Draft 0.18.0「字句規則」に合わせた字句解析（モック用／色付け確認用）。
+// 仕様 Draft 0.22「字句規則」に合わせた字句解析（モック用／色付け確認用）。
 // 本物の Rana が来たら、色付けも Rana の tokenize の結果に差し替わる。
 //
 // 規則の要点:
 // - 文字列リテラルを最優先で読む。中では他の規則は働かない。
-// - 文字列の外では `;;` が現れた位置（トークンの途中を含む）からコメント。
-//   同じ行に次の `;;` があれば範囲コメント、なければ行末まで。
-//   コメントは空白と同じく、前後のトークンを区切る（0.17.0 で明記）。
-// - `;;;` は行末までの文書コメント（doc-comment）。
+// - 文字列の外では `;` が現れた位置（トークンの途中を含む）から行末までが
+//   コメント（0.22 で範囲コメントは廃止。`;` の数による区別はない）。
+//   コメントは空白と同じく、前後のトークンを区切る。
+// - `;;;` で始まるコメントは文書コメント（doc-comment）として分ける。
+// - ソース先頭の `#!` の行はコメントとして扱う。
 // - 記号は \ : , ( ) # の6つ。前後に空白がなくても1トークン。
 // - `%n` は位置による参照、`_` は wildcard、`_` で始まる名前は private。
 // - 大文字で始まる名前と `->` は型の世界（type）。
-// - 数値: 10進 / 0x / 0b / 小数 / 指数、`_` 区切り、`~` の負数。
+// - 数値: 10進 / 0x / 0b / 小数 / 指数、`_` 区切り、`~` と `-` の負数。
 
 const SYMBOLS = new Set(["\\", ":", ",", "(", ")"]);
 const WHITESPACE = new Set([" ", "\t", "\n", "\r"]);
@@ -20,7 +21,7 @@ const WHITESPACE = new Set([" ", "\t", "\n", "\r"]);
 function isDelimiter(source: string, i: number): boolean {
   const ch = source[i];
   if (WHITESPACE.has(ch) || SYMBOLS.has(ch) || ch === "#" || ch === '"') return true;
-  if (ch === ";" && source[i + 1] === ";") return true;
+  if (ch === ";") return true;
   return false;
 }
 
@@ -75,23 +76,22 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
-    // コメント（トークンの途中でも `;;` から始まる）
-    if (ch === ";" && source[i + 1] === ";") {
+    // コメント（トークンの途中でも `;` から行末まで。0.22 で範囲コメントは廃止）
+    if (ch === ";") {
       const lineEnd = source.indexOf("\n", i);
       const end = lineEnd === -1 ? source.length : lineEnd;
-      if (source[i + 2] === ";") {
-        tokens.push({ from: i, to: end, kind: "doc-comment" });
-        i = end;
-        continue;
-      }
-      const close = source.indexOf(";;", i + 2);
-      if (close !== -1 && close < end) {
-        tokens.push({ from: i, to: close + 2, kind: "comment" });
-        i = close + 2;
-      } else {
-        tokens.push({ from: i, to: end, kind: "comment" });
-        i = end;
-      }
+      const kind = source.startsWith(";;;", i) ? "doc-comment" : "comment";
+      tokens.push({ from: i, to: end, kind });
+      i = end;
+      continue;
+    }
+
+    // ソース先頭の `#!` の行はコメント
+    if (i === 0 && ch === "#" && source[1] === "!") {
+      const lineEnd = source.indexOf("\n", i);
+      const end = lineEnd === -1 ? source.length : lineEnd;
+      tokens.push({ from: i, to: end, kind: "comment" });
+      i = end;
       continue;
     }
 
@@ -123,8 +123,11 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
-    // 数値（~ の負数を含む）。数字で始まる並びは全体で数値として扱う。
-    if (/[0-9]/.test(ch) || (ch === "~" && /[0-9]/.test(source[i + 1] ?? ""))) {
+    // 数値（~ と - の負数を含む）。数字で始まる並びは全体で数値として扱う。
+    if (
+      /[0-9]/.test(ch) ||
+      ((ch === "~" || ch === "-") && /[0-9]/.test(source[i + 1] ?? ""))
+    ) {
       const j = readRun(source, i);
       tokens.push({ from: i, to: j, kind: "number" });
       i = j;

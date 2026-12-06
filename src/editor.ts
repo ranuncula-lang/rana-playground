@@ -20,27 +20,43 @@ export const TOKEN_CLASS: Record<TokenKind, string> = {
   symbol: "tok-symbol",
 };
 
-/**
- * tokenize を呼ぶソースの大きさの上限（UTF-16 コード単位）。
- * 本物の Rana の tokenize は、数万文字を超えると JS のスタック溢れで
- * 例外になることが確かめられている（Rana 0.18.0、約47,000文字で再現）。
- * それより大きい入力では色付けを諦める（実行や型検査には影響しない）。
- */
-export const TOKENIZE_MAX_CHARS = 40_000;
-
-export function shouldTokenize(code: string): boolean {
-  return code.length <= TOKENIZE_MAX_CHARS;
-}
-
 const setTokens = StateEffect.define<Token[]>();
 const setDiagnostics = StateEffect.define<Diagnostic[]>();
 
-function buildDecorations(tokens: Token[], diagnostics: Diagnostic[]): DecorationSet {
+/**
+ * トークンと診断から装飾を作る。
+ * トークンの範囲は重なってよい（例: #fmt の文字列の中の {名前} は、
+ * 文字列の範囲の内側に sugar と identifier の範囲が来る）。
+ * CodeMirror の mark 装飾は重なりを許すので、そのまま全部入れる。
+ */
+export function buildDecorations(tokens: Token[], diagnostics: Diagnostic[]): DecorationSet {
   const ranges = [];
-  for (const t of tokens) {
-    const cls = TOKEN_CLASS[t.kind];
+  // #fmt の文字列の中の {名前} の名前は identifier で返るが、前後を
+  // sugar の { と } に挟まれている。ふつうの identifier は無色のままにし、
+  // この形の identifier だけ埋め込みの名前として色を付ける。
+  // （Rana の tokenize は #fmt の文字列を部分ごとに string で返すので、
+  // 「文字列の内側」ではなく前後のトークンで判定する。）
+  const sorted = [...tokens].sort((a, b) => a.from - b.from);
+  const isInterpName = (idx: number) => {
+    const prev = sorted[idx - 1];
+    const next = sorted[idx + 1];
+    const t = sorted[idx];
+    return (
+      prev?.kind === "sugar" &&
+      prev.to === t.from &&
+      prev.to - prev.from === 1 &&
+      next?.kind === "sugar" &&
+      next.from === t.to &&
+      next.to - next.from === 1
+    );
+  };
+  sorted.forEach((t, idx) => {
+    const cls =
+      t.kind === "identifier" && isInterpName(idx)
+        ? "tok-interp"
+        : TOKEN_CLASS[t.kind];
     if (cls && t.to > t.from) ranges.push(Decoration.mark({ class: cls }).range(t.from, t.to));
-  }
+  });
   for (const d of diagnostics) {
     if (d.to > d.from) {
       ranges.push(

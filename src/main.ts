@@ -1,4 +1,4 @@
-import { createEditor, shouldTokenize } from "./editor";
+import { createEditor } from "./editor";
 import { DEFAULT_CODE, EXAMPLES } from "./examples";
 import { RanaClient, browserWorkerFactory } from "./rana/client";
 import {
@@ -12,8 +12,8 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "wasm",
-  ranaVersion: "0.18.0",
-  specVersion: "Draft 0.18.0",
+  ranaVersion: "0.22.0",
+  specVersion: "Draft 0.22",
   wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,
@@ -92,8 +92,6 @@ async function main(): Promise<void> {
 
   async function refreshHighlight(): Promise<void> {
     const code = editor.getCode();
-    // 大きすぎる入力では tokenize を呼ばない（editor.ts の上限の注記を参照）。
-    if (!shouldTokenize(code)) return;
     try {
       const tokens = await client.tokenize(code);
       editor.applyTokens(tokens);
@@ -170,7 +168,14 @@ async function main(): Promise<void> {
       span.textContent = `=> ${result.value}\n`;
       output.append(span);
     }
-    exitInfo.textContent = `終了コード: ${result.exitCode}`;
+    // 終了コードの意味（仕様 0.21〜）: 2 は検査のエラー、3 は実行時の失敗。
+    const meaning =
+      result.exitCode === 2
+        ? "（検査のエラー）"
+        : result.exitCode === 3
+          ? "（実行時の失敗）"
+          : "";
+    exitInfo.textContent = `終了コード: ${result.exitCode}${meaning}`;
     showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
   }
 
@@ -215,6 +220,19 @@ async function main(): Promise<void> {
       const result = await client.test(wrapped.code);
       showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
       testsList.replaceChildren();
+      // 全体の成否を先頭にまとめて出す。
+      const failed = result.results.filter((r) => !r.pass).length;
+      const hasError = result.diagnostics.some((d) => d.severity === "error");
+      const allPassed =
+        result.exitCode !== undefined
+          ? result.exitCode === 0
+          : failed === 0 && !hasError;
+      const summary = document.createElement("li");
+      summary.className = allPassed ? "pass summary" : "fail summary";
+      summary.textContent = allPassed
+        ? `テスト全体: 成功（${result.results.length}件）`
+        : `テスト全体: 失敗（${result.results.length}件中${failed}件失敗${hasError ? "、診断にエラーあり" : ""}）`;
+      testsList.append(summary);
       for (const r of result.results) {
         const li = document.createElement("li");
         li.className = r.pass ? "pass" : "fail";

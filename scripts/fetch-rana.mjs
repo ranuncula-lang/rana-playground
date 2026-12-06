@@ -2,7 +2,7 @@
 // 実行時には GitHub から読まない（成果物は静的ファイルとして同梱する）。
 //
 // 取得する版は public/rana-config.json の ranaVersion が唯一の指定場所。
-// リリースは rei78-4e/Ranuncula のタグ v<ranaVersion>、成果物は
+// リリースは rei78-4e/Ranuncula のタグ rana-v<ranaVersion>、成果物は
 // rana.js / rana_web.js / code-*.wasm / regex.wasm の4つで、同じフォルダに置く。
 // mode が "mock" のときは何もしない。
 
@@ -33,7 +33,7 @@ if (
   process.exit(0);
 }
 
-const tag = `v${version}`;
+const tag = `rana-v${version}`;
 const api = `https://api.github.com/repos/rei78-4e/Ranuncula/releases/tags/${tag}`;
 console.log(`fetch-rana: ${api} を確認しています`);
 const relRes = await fetch(api, {

@@ -5,8 +5,8 @@ const opts = { stdin: "", args: [] as string[], maxMemoryBytes: 256 * 1024 * 102
 
 describe("モック Rana の取り決め", () => {
   it("version と specVersion を公開する", () => {
-    expect(mockRana.version).toBe("mock-0.18.0");
-    expect(mockRana.specVersion).toBe("Draft 0.18.0");
+    expect(mockRana.version).toBe("mock-0.22.0");
+    expect(mockRana.specVersion).toBe("Draft 0.22");
   });
 
   it("run: fact を含むと値 120 を返す", async () => {
@@ -38,9 +38,9 @@ describe("モック Rana の取り決め", () => {
     expect(r.events.some((e) => e.stream === "err")).toBe(true);
   });
 
-  it("run: error 診断があると終了コード 1 で値は返らない", async () => {
+  it("run: error 診断があると終了コード 2（検査のエラー）で値は返らない", async () => {
     const r = await mockRana.run(";; mock:error\nmain : fact 5", opts);
-    expect(r.exitCode).toBe(1);
+    expect(r.exitCode).toBe(2);
     expect(r.value).toBeNull();
     expect(r.diagnostics[0].severity).toBe("error");
   });

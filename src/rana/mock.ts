@@ -80,8 +80,8 @@ function commonDiagnostics(source: string): Diagnostic[] {
 }
 
 export const mockRana: RanaModule = {
-  version: "mock-0.18.0",
-  specVersion: "Draft 0.18.0",
+  version: "mock-0.22.0",
+  specVersion: "Draft 0.22",
 
   tokenize(source) {
     return tokenize(source);
@@ -107,7 +107,8 @@ export const mockRana: RanaModule = {
     if (exitMatch) exitCode = Number(exitMatch[1]);
 
     if (diagnostics.some((d) => d.severity === "error")) {
-      return { events, exitCode: 1, value: null, diagnostics };
+      // 検査のエラーは終了コード 2（仕様 0.21〜）
+      return { events, exitCode: 2, value: null, diagnostics };
     }
 
     if (source.includes("io.eprint") || source.includes("mock:stderr")) {
@@ -147,6 +148,8 @@ export const mockRana: RanaModule = {
     const fail = source.includes("mock:fail");
     const result: TestResult = {
       diagnostics,
+      exitCode:
+        fail || diagnostics.some((d) => d.severity === "error") ? 1 : 0,
       results: [
         {
           name: "mock: サンプルのテスト",

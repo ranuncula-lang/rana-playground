@@ -4,7 +4,7 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は **本物の wasm 版 Rana 0.18.0**（仕様 Draft 0.18.0）で動いています。
+現在は **本物の wasm 版 Rana 0.22.0**（仕様 Draft 0.22）で動いています。
 Rana の成果物はビルド時に GitHub リリースから取得して同梱します
 （実行時に GitHub からは読みません）。試験用のモック Rana
 （JavaScript 製）も残してあり、設定で切り替えられます。
@@ -12,8 +12,13 @@ Rana の成果物はビルド時に GitHub リリースから取得して同梱�
 ## 画面
 
 - コード欄（CodeMirror 6。vim キー操作を切り替え可能）
-- 例の一覧（階乗、`#case` とパターン、`#io` で標準入力、乱数、正規表現。
-  `src/examples.ts`、仕様 Draft 0.18.0 の書き方の慣習に従う）
+- 例の一覧（階乗、`#case` とパターン、`#io` で標準入力、乱数、正規表現、
+  `#pipe` と `list.*`、`text.*` の集計、`#map`、`#set`、`#fmt`、`path.*`。
+  `src/examples.ts`、仕様 Draft 0.22 の書き方の慣習に従う）
+- 終了コードの意味の表示（2 は「検査のエラー」、3 は「実行時の失敗」。
+  仕様 0.21〜）。テスト結果には全体の成功／失敗のまとめも出す
+- 画面の見た目は Rust Playground に寄せた（ベージュの背景、オレンジの
+  実行ボタン、白いエディタ、淡い実行結果パネル）
 - 標準入力欄 / 引数欄（空白区切り、`io.args` 用）
 - 出力欄（`io.print` / `io.println` は通常色、`io.eprint` は赤で、出た順に表示）
 - 診断欄（エラー / 警告。クリックで該当位置へ移動。
@@ -51,18 +56,18 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 
 `npm run build` と `npm run dev` の前には `scripts/fetch-rana.mjs` が
 自動で走り、`public/rana-config.json` の `ranaVersion` が指すリリース
-（rei78-4e/Ranuncula のタグ `v<版>`）から成果物4つ
+（rei78-4e/Ranuncula のタグ `rana-v<版>`）から成果物4つ
 （`rana.js` / `rana_web.js` / `code-*.wasm` / `regex.wasm`）を取得して
 `public/rana/` に置きます。取得済みなら何もしません。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
 
-モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.18.0 の
+モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.22 の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.18.0`）と `specVersion`
-（`Draft 0.18.0`）を返します。モックで動かす場合は設定ファイルの
+モックも本物と同じく `version`（`mock-0.22.0`）と `specVersion`
+（`Draft 0.22`）を返します。モックで動かす場合は設定ファイルの
 `mode` を `"mock"` にしてください（版はモックのものが表示され、
 本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
 モック動作の確認として想定どおりです）。
@@ -91,8 +96,8 @@ error の診断を出します。
 ```json
 {
   "mode": "wasm",
-  "ranaVersion": "0.18.0",
-  "specVersion": "Draft 0.18.0",
+  "ranaVersion": "0.22.0",
+  "specVersion": "Draft 0.22",
   "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -186,25 +191,24 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    `run(source, { stdin, args, maxMemoryBytes })` →
    `{ events, exitCode, value, diagnostics }`、
    `check(source)` → `{ diagnostics }`、
-   `test(source)` → `{ results, diagnostics }`、
+   `test(source)` → `{ results, exitCode, diagnostics }`
+   （`exitCode` は全体が成功なら 0、失敗があれば 1。0.22 から）、
    `tokenize(source)` → `{ from, to, kind }` の並び。
    診断は `{ severity, message, from, to }`。
 6. **位置のない診断**: 実行時のエラーなど位置を持たない診断は、
    `from` と `to` を 0 にして返す。playground は位置なしとして表示し、
    下線は引かない（末尾位置のエラーは `from == to` でも 0 でない値で来る）。
-7. **ソースの文字コード**（仕様 Draft 0.18.0）: 対になっていない
+7. **ソースの文字コード**（仕様 Draft 0.18.0〜）: 対になっていない
    サロゲートを含むソースは `check` / `run` で構文エラーになる。
    `tokenize` はエラーにせず色付けを続ける。引数と標準入力の
    対になっていないサロゲートは U+FFFD になる（どちらも Rana 側の処理）。
 
-Rana 0.18.0 で確かめた数値と、取り決めとの差異（Rana 側の話として記録）:
+Rana 0.22.0 で確かめた数値（Node）:
 
-- 起動（モジュールの読み込み）: Node で約37ms。
-- `tokenize`: 1,000行（約31,000文字）で約11〜67ms。編集のたびの
-  呼び出しは 150ms のデバウンスで吸収できている。
-- **`tokenize` が大きな入力で例外になる**: 新しいプロセスで測ると
-  約47,000文字（1,500行）を超えたあたりから
-  `RangeError: Maximum call stack size exceeded` を投げる
-  （約31,000文字では正常）。playground 側の対策として、ソースが
-  40,000文字を超えたら `tokenize` を呼ばず色付けをしない
-  （実行・型検査はそのまま動く）。根本対応は Rana 側。
+- 起動（モジュールの読み込み）: 約67ms。
+- `tokenize`: 10,000行（約309,000文字）で約110〜200ms。
+  0.18.0 にあった大きな入力でのスタック溢れは 0.19.0 で直ったため、
+  playground 側の暫定対策（40,000文字を超えたら色付けをしない）は
+  撤去した。編集のたびの呼び出しは 150ms のデバウンスのまま。
+- 終了コード: 検査のエラーで終わる `run` は 2、実行時の失敗は 3
+  （どちらも仕様どおり）。

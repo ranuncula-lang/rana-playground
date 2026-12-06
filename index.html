@@ -7,62 +7,62 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <header>
-      <h1>Ranuncula Playground</h1>
-      <p id="versions" class="versions">読み込み中…</p>
-      <p id="version-warning" class="version-warning" hidden></p>
+    <header class="topbar">
+      <span class="brand">Ranuncula Playground</span>
+      <span id="versions" class="versions">読み込み中…</span>
     </header>
+    <p id="version-warning" class="version-warning" hidden></p>
 
-    <main>
-      <section class="panel editor-panel">
-        <div class="panel-head">
-          <h2>コード</h2>
-          <label>
-            例:
-            <select id="examples">
-              <option value="">選んで読み込む…</option>
-            </select>
-          </label>
-          <label>
-            <input type="checkbox" id="autowrap" checked />
-            <span>#ns(main …) で自動で包む</span>
-          </label>
-          <label>
-            <input type="checkbox" id="vim" />
-            <span>vim キー操作</span>
-          </label>
+    <div class="toolbar">
+      <button id="run" type="button" class="run-button">実行 ▶</button>
+      <div class="seg-group">
+        <button id="check" type="button">型検査</button>
+        <button id="test" type="button">テスト</button>
+        <button id="stop" type="button" disabled>停止</button>
+      </div>
+      <label class="tool">
+        例
+        <select id="examples">
+          <option value="">選んで読み込む…</option>
+        </select>
+      </label>
+      <span class="spacer"></span>
+      <label class="tool">
+        <input type="checkbox" id="autowrap" checked />
+        <span>#ns(main …) で包む</span>
+      </label>
+      <label class="tool">
+        <input type="checkbox" id="vim" />
+        <span>vim</span>
+      </label>
+      <button id="share" type="button">共有</button>
+    </div>
+    <p id="status" class="status" role="status"></p>
+
+    <section class="editor-card">
+      <div id="editor"></div>
+    </section>
+
+    <section class="exec-panel">
+      <div class="exec-head">実行結果</div>
+      <div class="exec-grid">
+        <div class="exec-cell">
+          <h3>標準入力</h3>
+          <textarea id="stdin" rows="4" placeholder="io.read-line / io.read-all が実行前に読みます"></textarea>
+          <h3>引数</h3>
+          <input id="args" type="text" placeholder="空白区切り（io.args）" />
         </div>
-        <div id="editor"></div>
-        <div class="buttons">
-          <button id="run" type="button">実行</button>
-          <button id="check" type="button">型検査</button>
-          <button id="test" type="button">テスト</button>
-          <button id="stop" type="button" disabled>停止</button>
-          <button id="share" type="button">共有URLをコピー</button>
+        <div class="exec-cell">
+          <h3>出力</h3>
+          <pre id="output" class="output"></pre>
+          <p id="exitinfo" class="exitinfo"></p>
         </div>
-        <p id="status" class="status" role="status"></p>
-      </section>
-
-      <section class="panel">
-        <h2>標準入力</h2>
-        <textarea id="stdin" rows="4" placeholder="io.read-line / io.read-all が実行前に読みます"></textarea>
-        <h2>引数</h2>
-        <input id="args" type="text" placeholder="空白区切り（io.args）" />
-      </section>
-
-      <section class="panel">
-        <h2>出力</h2>
-        <pre id="output" class="output"></pre>
-        <p id="exitinfo" class="exitinfo"></p>
-      </section>
-
-      <section class="panel">
-        <h2>診断</h2>
-        <ul id="diagnostics" class="diagnostics"></ul>
-        <h2>テスト結果</h2>
-        <ul id="tests" class="tests"></ul>
-      </section>
-    </main>
+      </div>
+      <h3>診断</h3>
+      <ul id="diagnostics" class="diagnostics"></ul>
+      <h3>テスト結果</h3>
+      <ul id="tests" class="tests"></ul>
+    </section>
 
     <footer>
       <p>
