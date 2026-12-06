@@ -80,14 +80,14 @@ const OPTS = { stdin: "rei\n", args: [], maxMemoryBytes: 256 * 1024 * 1024 };
   const typeErr = rana.run('#ns(main main : + 1 "a")', OPTS);
   check("検査のエラーで終わると終了コード 2", typeErr.exitCode === 2, `exitCode=${typeErr.exitCode}`);
   const deep = rana.run(`#ns(main
-loop : -> Int Int ,
+loop : -> Num Num ,
 loop : \\ _ , loop (+ %1 1) ,
 main : loop 0
 )`, OPTS);
   const dd = deep.diagnostics[0];
-  check("実行時の失敗は終了コード 3 で、「メモリが足りません」が位置なし（0, 0）",
+  check("実行時の失敗は終了コード 3 で、メモリ不足が位置なし（0, 0）",
     deep.exitCode === 3 && dd && dd.from === 0 && dd.to === 0 &&
-    dd.message.includes("メモリが足りません"),
+    (dd.message.includes("out of memory") || dd.message.includes("メモリが足りません")),
     `exitCode=${deep.exitCode} ${JSON.stringify(deep.diagnostics)}`);
   const t = rana.test('#ns(main a : test.eq "x" 1 2 , main : 1)');
   check("test は全体の exitCode を返す（失敗で 1）",
@@ -106,6 +106,7 @@ main : loop 0
     map: "some 2",
     set: "#list(1 2 3 4)",
     fmt: '"rei は 20 歳です。波括弧は { } と書きます"',
+    num: "2/3",
     path: '"ファイル名は report.txt です"',
   };
   for (const e of EXAMPLES) {
@@ -116,6 +117,16 @@ main : loop 0
     if (e.id === "random") ok = ok && /^[1-6]\n$/.test(r.events[0]?.text ?? "");
     check(`例「${e.title}」`, ok, JSON.stringify(r).slice(0, 140));
   }
+}
+
+// 0.23〜: Num は正確な有理数、単独ソースのモード（N81）
+{
+  const frac = rana.run("#ns(main main : + 1/3 1/3)", OPTS);
+  check("分数リテラルの計算は正確（1/3 + 1/3 = 2/3）", frac.value === "2/3", JSON.stringify(frac));
+  const bare = rana.run("main : 42", OPTS);
+  check("#ns に包まない単独ソースもそのまま動く", bare.value === "42" && bare.exitCode === 0, JSON.stringify(bare).slice(0, 120));
+  const toks = rana.tokenize("1/3");
+  check("分数リテラル 1/3 は1つの number トークン", toks.length === 1 && toks[0].kind === "number", JSON.stringify(toks));
 }
 
 // ブラウザで使えない入出力の値

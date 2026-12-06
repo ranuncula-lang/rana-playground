@@ -12,8 +12,8 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "wasm",
-  ranaVersion: "0.22.0",
-  specVersion: "Draft 0.22",
+  ranaVersion: "0.27.2",
+  specVersion: "Draft 0.27",
   wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,

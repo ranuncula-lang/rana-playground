@@ -5,8 +5,8 @@ import { tokenize } from "../src/rana/tokenize";
 
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
-describe("例の一覧（仕様 Draft 0.22 の書き方）", () => {
-  it("例が11件あり、すべて #ns(main で始まる", () => {
+describe("例の一覧（仕様 Draft 0.27 の書き方）", () => {
+  it("例が12件あり、すべて #ns(main で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
       "fact",
       "case",
@@ -18,6 +18,7 @@ describe("例の一覧（仕様 Draft 0.22 の書き方）", () => {
       "map",
       "set",
       "fmt",
+      "num",
       "path",
     ]);
     for (const e of EXAMPLES) expect(e.code.startsWith("#ns(main")).toBe(true);
@@ -31,11 +32,13 @@ describe("例の一覧（仕様 Draft 0.22 の書き方）", () => {
     expect(EXAMPLES.find((e) => e.id === "fact")?.code).toContain("#case(");
   });
 
-  it("古い名前（? なしの io.exists / regex.matches / int.eq）が出てこない", () => {
+  it("古い名前（? なしの io.exists / regex.matches / num.eq、廃止された Int と int.*）が出てこない", () => {
     for (const e of EXAMPLES) {
       expect(e.code).not.toMatch(/io\.exists([^?]|$)/);
       expect(e.code).not.toMatch(/regex\.matches([^?]|$)/);
       expect(e.code).not.toMatch(/int\.eq([^?]|$)/);
+      expect(e.code).not.toMatch(/\bInt\b/);
+      expect(e.code).not.toMatch(/\bint\./);
     }
     expect(EXAMPLES.find((e) => e.id === "regex")?.code).toContain(
       "regex.matches?",

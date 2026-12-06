@@ -1,8 +1,8 @@
 // 画面から選んで読み込める短い例。
-// 仕様 Draft 0.22 の書き方の慣習に従う:
+// 仕様 Draft 0.27 の書き方の慣習に従う:
 // - Bool の分岐は #case で書く（プレリュードに if はない）
 // - 並列な要素（#case のアーム、#io の段）は開始位置を揃える
-// - Bool を返す名前には ? を付ける（int.eq?、regex.matches?、io.exists? など）
+// - Bool を返す名前には ? を付ける（num.eq?、regex.matches?、io.exists? など）
 
 export interface Example {
   id: string;
@@ -15,7 +15,7 @@ export const EXAMPLES: Example[] = [
     id: "fact",
     title: "階乗（#case で分岐）",
     code: `#ns(main
-fact : -> Int Int ,
+fact : -> Num Num ,
 fact : \\ _ , #case((= %1 0) (true , 1)
                             (false , * %1 (fact (- %1 1)))) ,
 main : fact 5
@@ -26,13 +26,13 @@ main : fact 5
     id: "case",
     title: "#case とパターン",
     code: `#ns(main
-describe : -> Int Text ,
-describe : \\ #(n Int) ,
+describe : -> Num Text ,
+describe : \\ #(n Num) ,
   #case(n (0 , "zero")
           (1 , "one")
           (_ , "many")) ,
-first-or-zero : -> (Maybe (List Int)) Int ,
-first-or-zero : \\ #(m (Maybe (List Int))) ,
+first-or-zero : -> (Maybe (List Num)) Num ,
+first-or-zero : \\ #(m (Maybe (List Num))) ,
   #case(m (some (cons x _) , x)
           (_ , 0)) ,
 main : describe (first-or-zero (some #list(7 8)))
@@ -72,8 +72,8 @@ main : regex.matches? email "rei@rei78.cc"
     id: "pipe",
     title: "#pipe と list.*（偶数の2乗の和）",
     code: `#ns(main
-even? : -> Int Bool ,
-even? : \\ _ , = (int.mod %1 2) 0 ,
+even? : -> Num Bool ,
+even? : \\ _ , = (num.mod %1 2) 0 ,
 main : #pipe((list.range 1 100)
              (list.filter even?)
              (list.map (\\ _ , * %1 %1))
@@ -118,6 +118,14 @@ main : set.to-list (set.union #set(3 1 2) #set(2 4))
 name : "rei" ,
 age : 20 ,
 main : #fmt("{name} は {age} 歳です。波括弧は {{ }} と書きます")
+)
+`,
+  },
+  {
+    id: "num",
+    title: "Num は正確な有理数",
+    code: `#ns(main
+main : + 1/3 1/3
 )
 `,
   },

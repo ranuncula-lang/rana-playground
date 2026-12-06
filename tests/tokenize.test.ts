@@ -5,7 +5,7 @@ function kinds(source: string) {
   return tokenize(source).map((t) => [source.slice(t.from, t.to), t.kind] as const);
 }
 
-describe("tokenize（仕様 Draft 0.22 の字句規則）", () => {
+describe("tokenize（仕様 Draft 0.27 の字句規則）", () => {
   it("行末までのコメント（; 1つでも、;; でも同じ）", () => {
     expect(kinds("x : 1 , ; 注釈")).toContainEqual(["; 注釈", "comment"]);
     expect(kinds("x : 1 , ;; 注釈")).toContainEqual([";; 注釈", "comment"]);
@@ -100,11 +100,11 @@ describe("tokenize（仕様 Draft 0.22 の字句規則）", () => {
   });
 
   it("if は特別な語ではなく普通の識別子（0.17.0 でプレリュードからも消えた）", () => {
-    const tokens = kinds("if even? int.eq?");
+    const tokens = kinds("if even? num.eq?");
     expect(tokens).toContainEqual(["if", "identifier"]);
     // ? 付きの名前も識別子のまま
     expect(tokens).toContainEqual(["even?", "identifier"]);
-    expect(tokens).toContainEqual(["int.eq?", "identifier"]);
+    expect(tokens).toContainEqual(["num.eq?", "identifier"]);
   });
 
   it("ドットや ? を含む識別子", () => {

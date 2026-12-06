@@ -1,1 +1,1 @@
-{"mode":"wasm","ranaVersion":"0.22.0","specVersion":"Draft 0.22","wasmUrl":"./rana/rana.js","maxMemoryBytes":268435456,"timeoutMs":10000}
+{"mode":"wasm","ranaVersion":"0.27.2","specVersion":"Draft 0.27","wasmUrl":"./rana/rana.js","maxMemoryBytes":268435456,"timeoutMs":10000}
