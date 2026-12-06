@@ -85,10 +85,18 @@ async function main(): Promise<void> {
 
   const shared = await readSharedCode(location.hash);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-  const editor = createEditor(el("editor"), shared ?? DEFAULT_CODE, () => {
-    clearTimeout(highlightTimer);
-    highlightTimer = setTimeout(() => void refreshHighlight(), 150);
-  });
+  const editor = createEditor(
+    el("editor"),
+    shared ?? DEFAULT_CODE,
+    () => {
+      clearTimeout(highlightTimer);
+      highlightTimer = setTimeout(() => void refreshHighlight(), 150);
+    },
+    // :wq と Ctrl-Enter からの実行要求は、実行ボタンと同じ経路で受ける
+    () => runButton.click(),
+  );
+  // vim はデフォルトで有効（チェックボックスの初期状態に合わせる）
+  editor.setVimEnabled(vimBox.checked);
 
   async function refreshHighlight(): Promise<void> {
     const code = editor.getCode();

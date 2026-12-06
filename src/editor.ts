@@ -2,8 +2,20 @@ import { Compartment, StateEffect, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 import { Decoration, EditorView } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import { vim } from "@replit/codemirror-vim";
+import { vim, Vim } from "@replit/codemirror-vim";
 import type { Diagnostic, Token, TokenKind } from "./rana/types";
+
+// 「実行してほしい」という要求の受け先（:wq と Ctrl-Enter から呼ぶ）。
+// createEditor で差し替える。
+let runRequestHandler: (() => void) | undefined;
+
+// vim の全体設定（モジュールの読み込み時に1回だけ）:
+// - 挿入モードで jj と打つと Esc（ノーマルモードへ戻る）
+// - :wq で実行する（この playground に保存先はないので、wq = 実行）
+Vim.map("jj", "<Esc>", "insert");
+Vim.defineEx("wq", "wq", () => {
+  runRequestHandler?.();
+});
 
 export const TOKEN_CLASS: Record<TokenKind, string> = {
   comment: "tok-comment",
@@ -116,7 +128,9 @@ export function createEditor(
   parent: HTMLElement,
   initialCode: string,
   onChange: () => void,
+  onRunRequest?: () => void,
 ): EditorHandle {
+  runRequestHandler = onRunRequest;
   const vimCompartment = new Compartment();
   const view = new EditorView({
     doc: initialCode,
@@ -124,6 +138,26 @@ export function createEditor(
     extensions: [
       basicSetup,
       highlightField,
+      // Ctrl-Enter で即時実行。Esc でフォーカスがエディタの外に
+      // 落ちてしまったら戻す（vim 自身の Esc 処理は妨げない）。
+      EditorView.domEventHandlers({
+        keydown(e, v) {
+          if (e.ctrlKey && e.key === "Enter") {
+            e.preventDefault();
+            runRequestHandler?.();
+            return true;
+          }
+          if (e.key === "Escape") {
+            setTimeout(() => {
+              const ae = document.activeElement;
+              if (!v.hasFocus && (ae === document.body || ae == null)) {
+                v.focus();
+              }
+            }, 0);
+          }
+          return false;
+        },
+      }),
       vimCompartment.of([]),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) onChange();

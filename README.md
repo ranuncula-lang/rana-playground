@@ -11,7 +11,9 @@ Rana の成果物はビルド時に GitHub リリースから取得して同梱�
 
 ## 画面
 
-- コード欄（CodeMirror 6。vim キー操作を切り替え可能）
+- コード欄（CodeMirror 6。vim キー操作はデフォルト有効で、切り替え可能。
+  挿入モードの `jj` は Esc、`:wq` と Ctrl-Enter は即時実行。
+  Esc でフォーカスがエディタの外に落ちたら自動で戻す）
 - 例の一覧（階乗、`#case` とパターン、`#io` で標準入力、乱数、正規表現、
   `#pipe` と `list.*`、`text.*` の集計、`#map`、`#set`、`#fmt`、`path.*`。
   `src/examples.ts`、仕様 Draft 0.27 の書き方の慣習に従う）
