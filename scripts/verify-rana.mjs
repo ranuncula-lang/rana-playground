@@ -24,9 +24,9 @@ console.log(`読み込み: ${Math.round(performance.now() - t0)}ms`);
 
 check("default export に4関数がある",
   ["run", "check", "test", "tokenize"].every((k) => typeof rana[k] === "function"));
-check("version / specVersion がある",
-  typeof rana.version === "string" && typeof rana.specVersion === "string",
-  `${rana.version} / ${rana.specVersion}`);
+check("version / languageVersion がある",
+  typeof rana.version === "string" && typeof rana.languageVersion === "string",
+  `${rana.version} / ${rana.languageVersion}`);
 
 const OPTS = { stdin: "rei\n", args: [], maxMemoryBytes: 256 * 1024 * 1024 };
 

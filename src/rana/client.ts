@@ -50,7 +50,7 @@ interface Pending {
 /** 読み込んだ Rana モジュールが返した版。画面表示はこちらを使う。 */
 export interface ModuleInfo {
   version: string;
-  specVersion: string;
+  languageVersion: string;
 }
 
 export class RanaClient {
@@ -78,7 +78,7 @@ export class RanaClient {
     });
   }
 
-  /** モジュールの版（version / specVersion）を待って返す。 */
+  /** モジュールの版（version / languageVersion）を待って返す。 */
   getModuleInfo(): Promise<ModuleInfo> {
     return this.readyPromise;
   }
@@ -105,12 +105,12 @@ export class RanaClient {
       result?: unknown;
       message?: string;
       version?: string;
-      specVersion?: string;
+      languageVersion?: string;
     };
     if (msg.type === "ready") {
       this.readyResolve({
         version: msg.version ?? "",
-        specVersion: msg.specVersion ?? "",
+        languageVersion: msg.languageVersion ?? "",
       });
       return;
     }

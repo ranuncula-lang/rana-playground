@@ -11,7 +11,7 @@ import type { RanaConfig } from "../src/rana/types";
 const config: RanaConfig = {
   mode: "mock",
   ranaVersion: "test",
-  specVersion: "Draft 0.27",
+  languageVersion: "Ranuncula 0.1 Beta",
   wasmUrl: "",
   maxMemoryBytes: 1024,
   timeoutMs: 50,
@@ -55,7 +55,7 @@ class FakeWorker implements WorkerLike {
         this.emit({
           type: "ready",
           version: "test-1",
-          specVersion: "Draft 0.27",
+          languageVersion: "Ranuncula 0.1 Beta",
         }),
       );
       return;
@@ -86,11 +86,11 @@ describe("Worker クライアント（打ち切りと停止）", () => {
     await expect(client.check("x")).resolves.toEqual({ method: "check" });
   });
 
-  it("モジュールが返した版（version / specVersion）が取れる", async () => {
+  it("モジュールが返した版（version / languageVersion）が取れる", async () => {
     const client = new RanaClient(config, () => new FakeWorker(false));
     await expect(client.getModuleInfo()).resolves.toEqual({
       version: "test-1",
-      specVersion: "Draft 0.27",
+      languageVersion: "Ranuncula 0.1 Beta",
     });
   });
 

@@ -4,7 +4,7 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は **本物の wasm 版 Rana 0.27.2**（仕様 Draft 0.27）で動いています。
+現在は **本物の wasm 版 Rana 0.1.0**（言語 Ranuncula 0.1 Beta）で動いています。
 Rana の成果物はビルド時に GitHub リリースから取得して同梱します
 （実行時に GitHub からは読みません）。試験用のモック Rana
 （JavaScript 製）も残してあり、設定で切り替えられます。
@@ -16,7 +16,7 @@ Rana の成果物はビルド時に GitHub リリースから取得して同梱�
   Esc でフォーカスがエディタの外に落ちたら自動で戻す）
 - 例の一覧（階乗、`#case` とパターン、`#io` で標準入力、乱数、正規表現、
   `#pipe` と `list.*`、`text.*` の集計、`#map`、`#set`、`#fmt`、`path.*`。
-  `src/examples.ts`、仕様 Draft 0.27 の書き方の慣習に従う）
+  `src/examples.ts`、言語仕様（Ranuncula 0.1）の書き方の慣習に従う）
 - 終了コードの意味の表示（2 は「検査のエラー」、3 は「実行時の失敗」。
   仕様 0.21〜）。テスト結果には全体の成功／失敗のまとめも出す
 - 画面の見た目は Rust Playground に寄せた（ベージュの背景、オレンジの
@@ -27,7 +27,7 @@ Rana の成果物はビルド時に GitHub リリースから取得して同梱�
   実行時のエラーなど位置のない診断（`from` と `to` が 0）は、
   位置を示さず下線も引かない）
 - 実行 / 型検査 / テスト / 停止ボタン
-- 使っている Rana と仕様の版（モジュールが返した値）、メモリ上限（256MB）、
+- 使っている Rana と言語の版（モジュールが返した値）、メモリ上限（256MB）、
   打ち切り時間（10秒）の表示。設定ファイルの版と食い違う場合は警告も出す
 
 実行は10秒で打ち切ります。打ち切りと停止ボタンは、どちらも Worker ごと
@@ -58,18 +58,18 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 
 `npm run build` と `npm run dev` の前には `scripts/fetch-rana.mjs` が
 自動で走り、`public/rana-config.json` の `ranaVersion` が指すリリース
-（rei78-4e/Ranuncula のタグ `rana-v<版>`）から成果物4つ
+（ranuncula-lang/Ranuncula のタグ `v<版>`）から成果物4つ
 （`rana.js` / `rana_web.js` / `code-*.wasm` / `regex.wasm`）を取得して
 `public/rana/` に置きます。取得済みなら何もしません。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
 
-モックは `src/rana/mock.ts`。`tokenize` だけは仕様 Draft 0.27 の
+モックは `src/rana/mock.ts`。`tokenize` だけは言語仕様の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.27.2`）と `specVersion`
-（`Draft 0.27`）を返します。モックで動かす場合は設定ファイルの
+モックも本物と同じく `version`（`mock-0.1.0`）と `languageVersion`
+（`Ranuncula 0.1 Beta`）を返します。モックで動かす場合は設定ファイルの
 `mode` を `"mock"` にしてください（版はモックのものが表示され、
 本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
 モック動作の確認として想定どおりです）。
@@ -98,8 +98,8 @@ error の診断を出します。
 ```json
 {
   "mode": "wasm",
-  "ranaVersion": "0.27.2",
-  "specVersion": "Draft 0.27",
+  "ranaVersion": "0.1.0",
+  "languageVersion": "Ranuncula 0.1 Beta",
   "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -107,7 +107,7 @@ error の診断を出します。
 ```
 
 - `mode`: `"wasm"` で本物、`"mock"` で同梱モックを読み込む
-- `ranaVersion` / `specVersion`: 期待する版。**Rana の版を書く場所は
+- `ranaVersion` / `languageVersion`: 期待する版。**Rana の版を書く場所は
   このファイルだけ**で、ビルド時の取得（`scripts/fetch-rana.mjs`）も
   この `ranaVersion` からリリースのタグを決める。画面に表示するのは
   モジュールが返した版で、ここと食い違う場合は画面に警告を出す
@@ -119,7 +119,7 @@ error の診断を出します。
 
 ## Rana の版を上げるとき
 
-1. `public/rana-config.json` の `ranaVersion` と `specVersion` を
+1. `public/rana-config.json` の `ranaVersion` と `languageVersion` を
    新しい版に書き換える（変更はこの1ファイルだけ）。
 2. `npm run build` で新しいリリースの成果物が取得され、`dist/` に
    同梱される。版がモジュールと食い違うと画面に警告が出るので、
@@ -179,11 +179,11 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    **default export** する。playground は Worker の中で
    `import(wasmUrl)` して、その default export だけを使う
    （globalThis への対応はしない）。
-2. **版の公開**: モジュールは `version`（Rana の版）と `specVersion`
-   （仕様の版）も公開する。画面に表示する版は、設定ファイルの値ではなく
+2. **版の公開**: モジュールは `version`（Rana の版）と `languageVersion`
+   （言語の版、例: `Ranuncula 0.1 Beta`）も公開する。画面に表示する版は、設定ファイルの値ではなく
    **モジュールが返した値**とする。設定ファイルに書いた版とモジュールの版が
    食い違う場合は、画面に警告を出す。モックも同じく `version` と
-   `specVersion` を返す。
+   `languageVersion` を返す。
 3. **位置の単位**: 診断と `tokenize` の位置（`from` / `to`）は
    UTF-16 コード単位で数える。内部の位置（バイト位置など）から
    UTF-16 への変換は **Rana の側の責任**とし、playground では変換しない。
@@ -205,10 +205,10 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    `tokenize` はエラーにせず色付けを続ける。引数と標準入力の
    対になっていないサロゲートは U+FFFD になる（どちらも Rana 側の処理）。
 
-Rana 0.27.2 で確かめた数値（Node）:
+Rana 0.1.0 で確かめた数値（Node）:
 
-- 起動（モジュールの読み込み）: 約80ms。
-- `tokenize`: 10,000行（約309,000文字）で約120ms。
+- 起動（モジュールの読み込み）: 約39ms。
+- `tokenize`: 10,000行（約309,000文字）で約136ms。
   編集のたびの呼び出しは 150ms のデバウンスのまま。
 - 終了コード: 検査のエラーで終わる `run` は 2、実行時の失敗は 3
   （どちらも仕様どおり）。
@@ -222,3 +222,13 @@ Rana 0.27.2 で確かめた数値（Node）:
 - 単独ソースのモード（0.26 A-3、0.27 N81）: `#ns` に包まない
   束縛だけのソースも `run` でそのまま動くようになった。
   「#ns(main …) で包む」切り替えは従来どおり使える。
+
+0.1.0（Draft 0.28 相当、言語が Draft を抜けた版）での変更:
+
+- 版の公開が `specVersion` から `languageVersion` に変わり、値は
+  `Ranuncula 0.1 Beta` のような文字列になった。playground は
+  `languageVersion` を見るように合わせた。
+- リリースのリポジトリが `ranuncula-lang/Ranuncula` になり、タグは
+  `v<版>` の形に戻った。`scripts/fetch-rana.mjs` も合わせた。
+- 言語の意味は Draft 0.28 と同じ（0.28 の変更は `,` の意味の
+  書き分けのみで、動作は変わらない）。例は全部そのまま動く。

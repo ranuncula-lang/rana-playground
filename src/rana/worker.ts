@@ -38,10 +38,10 @@ async function load(config: RanaConfig): Promise<RanaModule> {
     typeof candidate.test !== "function" ||
     typeof candidate.tokenize !== "function" ||
     typeof candidate.version !== "string" ||
-    typeof candidate.specVersion !== "string"
+    typeof candidate.languageVersion !== "string"
   ) {
     throw new Error(
-      "wasm 版 Rana の形が取り決めと違います（default export に run / check / test / tokenize / version / specVersion が必要です）",
+      "wasm 版 Rana の形が取り決めと違います（default export に run / check / test / tokenize / version / languageVersion が必要です）",
     );
   }
   return candidate as RanaModule;
@@ -55,7 +55,7 @@ ctx.onmessage = async (ev: MessageEvent) => {
       ctx.postMessage({
         type: "ready",
         version: api.version,
-        specVersion: api.specVersion,
+        languageVersion: api.languageVersion,
       });
     } catch (e) {
       initError = e instanceof Error ? e.message : String(e);

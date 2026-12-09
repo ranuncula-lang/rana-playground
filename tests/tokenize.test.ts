@@ -5,7 +5,7 @@ function kinds(source: string) {
   return tokenize(source).map((t) => [source.slice(t.from, t.to), t.kind] as const);
 }
 
-describe("tokenize（仕様 Draft 0.27 の字句規則）", () => {
+describe("tokenize（言語仕様の字句規則）", () => {
   it("行末までのコメント（; 1つでも、;; でも同じ）", () => {
     expect(kinds("x : 1 , ; 注釈")).toContainEqual(["; 注釈", "comment"]);
     expect(kinds("x : 1 , ;; 注釈")).toContainEqual([";; 注釈", "comment"]);

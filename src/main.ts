@@ -12,8 +12,8 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "wasm",
-  ranaVersion: "0.27.2",
-  specVersion: "Draft 0.27",
+  ranaVersion: "0.1.0",
+  languageVersion: "Ranuncula 0.1 Beta",
   wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,
@@ -53,17 +53,17 @@ async function main(): Promise<void> {
     .then((info) => {
       el("versions").textContent =
         `Rana: ${info.version}（${config.mode === "mock" ? "モック" : "wasm"}） / ` +
-        `仕様: Ranuncula ${info.specVersion} / メモリ上限: ${Math.round(config.maxMemoryBytes / 1024 / 1024)}MB / ` +
+        `言語: ${info.languageVersion} / メモリ上限: ${Math.round(config.maxMemoryBytes / 1024 / 1024)}MB / ` +
         `実行の打ち切り: ${Math.round(config.timeoutMs / 1000)}秒`;
       if (
         info.version !== config.ranaVersion ||
-        info.specVersion !== config.specVersion
+        info.languageVersion !== config.languageVersion
       ) {
         const warning = el("version-warning");
         warning.hidden = false;
         warning.textContent =
-          `警告: 設定ファイルの版（Rana ${config.ranaVersion} / 仕様 ${config.specVersion}）と` +
-          `モジュールの版（Rana ${info.version} / 仕様 ${info.specVersion}）が食い違っています`;
+          `警告: 設定ファイルの版（Rana ${config.ranaVersion} / 言語 ${config.languageVersion}）と` +
+          `モジュールの版（Rana ${info.version} / 言語 ${info.languageVersion}）が食い違っています`;
       }
     })
     .catch((e: unknown) => {

@@ -91,15 +91,15 @@ export interface RanaApi {
 export interface RanaModule extends RanaApi {
   /** Rana 自身の版。 */
   version: string;
-  /** 対応する仕様の版。 */
-  specVersion: string;
+  /** 対応する言語の版（"Ranuncula 0.1 Beta" のような文字列）。 */
+  languageVersion: string;
 }
 
 export interface RanaConfig {
   /** "mock" の間は同梱のモック Rana を使う。"wasm" で wasmUrl から読み込む。 */
   mode: "mock" | "wasm";
   ranaVersion: string;
-  specVersion: string;
+  languageVersion: string;
   wasmUrl: string;
   maxMemoryBytes: number;
   timeoutMs: number;
