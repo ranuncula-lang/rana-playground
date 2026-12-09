@@ -19,7 +19,7 @@ import type {
 //   ;; mock:hang      run が終わらない（10秒の打ち切り／停止ボタンの確認用）
 //
 // それ以外では、括弧の対応が取れていない場合にだけ error を出す。
-// io.read-line を含むソースでは、標準入力の1行目を使って挨拶を返す。
+// Io.read-line を含むソースでは、標準入力の1行目を使って挨拶を返す。
 
 function triggerDiagnostic(
   source: string,
@@ -80,8 +80,8 @@ function commonDiagnostics(source: string): Diagnostic[] {
 }
 
 export const mockRana: RanaModule = {
-  version: "mock-0.1.0",
-  languageVersion: "Ranuncula 0.1 Beta",
+  version: "mock-0.2.0",
+  languageVersion: "Ranuncula 0.2 Beta",
 
   tokenize(source) {
     return tokenize(source);
@@ -107,31 +107,31 @@ export const mockRana: RanaModule = {
     if (exitMatch) exitCode = Number(exitMatch[1]);
 
     if (diagnostics.some((d) => d.severity === "error")) {
-      // 検査のエラーは終了コード 2（仕様 0.21〜）
+      // 検査のエラーは終了コード 2
       return { events, exitCode: 2, value: null, diagnostics };
     }
 
-    if (source.includes("io.eprint") || source.includes("mock:stderr")) {
+    if (source.includes("Io.eprint") || source.includes("mock:stderr")) {
       events.push({ stream: "err", text: "（モック）標準エラーへの出力です\n" });
     }
 
     let value: string | null = null;
-    if (source.includes("io.read-line")) {
+    if (source.includes("Io.read-line")) {
       const name = (options.stdin.split(/\r?\n/)[0] ?? "").trim() || "world";
       events.push({ stream: "out", text: `hello, ${name}\n` });
-    } else if (source.includes("io.seed")) {
+    } else if (source.includes("Io.seed")) {
       // 乱数の例用: 種が固定なら決まった目を返す
       events.push({ stream: "out", text: "4\n" });
-    } else if (source.includes("regex.matches?")) {
-      value = "true";
+    } else if (source.includes("Regex.matches?")) {
+      value = "True";
     } else if (source.includes("describe")) {
-      value = '"many"';
-    } else if (source.includes("io.read-all")) {
+      value = '"one: 7"';
+    } else if (source.includes("Io.read-all")) {
       events.push({ stream: "out", text: options.stdin });
-    } else if (source.includes("io.args")) {
+    } else if (source.includes("Io.args")) {
       events.push({ stream: "out", text: `${options.args.join(" ")}\n` });
-    } else if (source.includes("io.println") || source.includes("io.print")) {
-      events.push({ stream: "out", text: "（モック）io.println の出力です\n" });
+    } else if (source.includes("Io.println") || source.includes("Io.print")) {
+      events.push({ stream: "out", text: "（モック）Io.println の出力です\n" });
       if (source.includes("fact")) value = null;
     } else if (source.includes("fact")) {
       value = "120";

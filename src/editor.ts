@@ -25,7 +25,8 @@ export const TOKEN_CLASS: Record<TokenKind, string> = {
   number: "tok-number",
   type: "tok-type",
   sugar: "tok-sugar",
-  positional: "tok-positional",
+  keyword: "tok-keyword",
+  interpolation: "tok-interp",
   wildcard: "tok-wildcard",
   private: "tok-private",
   identifier: "",
@@ -37,38 +38,16 @@ const setDiagnostics = StateEffect.define<Diagnostic[]>();
 
 /**
  * トークンと診断から装飾を作る。
- * トークンの範囲は重なってよい（例: #fmt の文字列の中の {名前} は、
- * 文字列の範囲の内側に sugar と identifier の範囲が来る）。
+ * トークンの範囲は重なってよい（例: 埋め込みのある文字列は
+ * string / interpolation / 中身のトークンが並ぶ）。
  * CodeMirror の mark 装飾は重なりを許すので、そのまま全部入れる。
  */
 export function buildDecorations(tokens: Token[], diagnostics: Diagnostic[]): DecorationSet {
   const ranges = [];
-  // #fmt の文字列の中の {名前} の名前は identifier で返るが、前後を
-  // sugar の { と } に挟まれている。ふつうの identifier は無色のままにし、
-  // この形の identifier だけ埋め込みの名前として色を付ける。
-  // （Rana の tokenize は #fmt の文字列を部分ごとに string で返すので、
-  // 「文字列の内側」ではなく前後のトークンで判定する。）
-  const sorted = [...tokens].sort((a, b) => a.from - b.from);
-  const isInterpName = (idx: number) => {
-    const prev = sorted[idx - 1];
-    const next = sorted[idx + 1];
-    const t = sorted[idx];
-    return (
-      prev?.kind === "sugar" &&
-      prev.to === t.from &&
-      prev.to - prev.from === 1 &&
-      next?.kind === "sugar" &&
-      next.from === t.to &&
-      next.to - next.from === 1
-    );
-  };
-  sorted.forEach((t, idx) => {
-    const cls =
-      t.kind === "identifier" && isInterpName(idx)
-        ? "tok-interp"
-        : TOKEN_CLASS[t.kind];
+  for (const t of tokens) {
+    const cls = TOKEN_CLASS[t.kind];
     if (cls && t.to > t.from) ranges.push(Decoration.mark({ class: cls }).range(t.from, t.to));
-  });
+  }
   for (const d of diagnostics) {
     if (d.to > d.from) {
       ranges.push(

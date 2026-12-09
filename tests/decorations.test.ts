@@ -2,25 +2,21 @@ import { describe, expect, it } from "vitest";
 import { buildDecorations } from "../src/editor";
 import type { Token } from "../src/rana/types";
 
-// #fmt の文字列の中では、文字列の範囲の内側に sugar（{ と }）や
-// escape（{{ と }}）、identifier（{名前} の名前）の範囲が重なって返る。
-// CodeMirror の mark 装飾が重なりを受け付けることと、
-// 内側の範囲が欠けずに装飾へ入ることを確かめる。
-// {名前} の名前は、前後を sugar に挟まれた identifier として色が付く。
-describe("色付けの重なる範囲（#fmt の文字列の中）", () => {
-  // #fmt("{name} は {{x}}") を想定したトークン列
-  const source = '#fmt("{name} は {{x}}")';
+// 0.2 の文字列の埋め込み: "one: {x}" は string / interpolation /
+// identifier / interpolation / string と分かれて返る。
+// 装飾が欠けずに入ることと、埋め込みの中の普通の identifier には
+// 色が付かないことを確かめる。
+describe("色付けの範囲（文字列の埋め込み）", () => {
+  const source = '"one: {x}"';
   const tokens: Token[] = [
-    { from: 0, to: 4, kind: "sugar" }, // #fmt
-    { from: 5, to: 21, kind: "string" }, // 文字列全体
-    { from: 6, to: 7, kind: "sugar" }, // {
-    { from: 7, to: 11, kind: "identifier" }, // name
-    { from: 11, to: 12, kind: "sugar" }, // }
-    { from: 15, to: 17, kind: "escape" }, // {{
-    { from: 18, to: 20, kind: "escape" }, // }}
+    { from: 0, to: 6, kind: "string" }, // "one: 
+    { from: 6, to: 7, kind: "interpolation" }, // {
+    { from: 7, to: 8, kind: "identifier" }, // x
+    { from: 8, to: 9, kind: "interpolation" }, // }
+    { from: 9, to: 10, kind: "string" }, // "
   ];
 
-  it("重なる範囲でも装飾が作れ、内側の範囲が全部入る", () => {
+  it("装飾が作れ、色の付く範囲が全部入る", () => {
     const set = buildDecorations(tokens, []);
     const ranges: { from: number; to: number }[] = [];
     const iter = set.iter();
@@ -28,18 +24,19 @@ describe("色付けの重なる範囲（#fmt の文字列の中）", () => {
       ranges.push({ from: iter.from, to: iter.to });
       iter.next();
     }
-    expect(ranges).toContainEqual({ from: 5, to: 21 }); // 文字列
-    expect(ranges).toContainEqual({ from: 6, to: 7 }); // {
-    expect(ranges).toContainEqual({ from: 7, to: 11 }); // name
-    expect(ranges).toContainEqual({ from: 15, to: 17 }); // {{
-    expect(ranges).toContainEqual({ from: 18, to: 20 }); // }}
-    expect(source.slice(7, 11)).toBe("name");
+    expect(ranges).toContainEqual({ from: 0, to: 6 });
+    expect(ranges).toContainEqual({ from: 6, to: 7 });
+    expect(ranges).toContainEqual({ from: 8, to: 9 });
+    expect(ranges).toContainEqual({ from: 9, to: 10 });
+    // identifier は無色なので装飾には入らない
+    expect(ranges).not.toContainEqual({ from: 7, to: 8 });
+    expect(source.slice(7, 8)).toBe("x");
   });
 
   it("診断の範囲とトークンが重なっても作れる", () => {
     const set = buildDecorations(tokens, [
-      { severity: "error", message: "x", from: 6, to: 12 },
+      { severity: "error", message: "x", from: 6, to: 9 },
     ]);
-    expect(set.size).toBeGreaterThan(tokens.length);
+    expect(set.size).toBeGreaterThan(4);
   });
 });

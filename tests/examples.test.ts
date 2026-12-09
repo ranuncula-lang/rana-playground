@@ -5,71 +5,56 @@ import { tokenize } from "../src/rana/tokenize";
 
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
-describe("例の一覧（言語仕様の書き方）", () => {
-  it("例が12件あり、すべて #ns(main で始まる", () => {
+describe("例の一覧（言語仕様 0.2 の書き方）", () => {
+  it("例が12件あり、すべて project { で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
+      "io",
       "fact",
       "case",
-      "io",
-      "random",
-      "regex",
       "pipe",
       "text",
       "map",
       "set",
-      "fmt",
+      "interp",
       "num",
+      "regex",
+      "random",
       "path",
     ]);
-    for (const e of EXAMPLES) expect(e.code.startsWith("#ns(main")).toBe(true);
+    for (const e of EXAMPLES) expect(e.code.startsWith("project {")).toBe(true);
   });
 
-  it("どの例にも if という語は出てこない（分岐は #case）", () => {
+  it("0.1 の廃止された形（#ns / #case / #list / #fmt / %1 / 小文字の名前空間）が出てこない", () => {
     for (const e of EXAMPLES) {
-      const words = tokenize(e.code).map((t) => e.code.slice(t.from, t.to));
-      expect(words).not.toContain("if");
+      expect(e.code).not.toMatch(/#ns|#case|#list|#sum|#fmt|#pipe|#io|%1/);
+      expect(e.code).not.toMatch(/\b(list|text|num|io|map|set|regex|path|random)\./);
     }
-    expect(EXAMPLES.find((e) => e.id === "fact")?.code).toContain("#case(");
   });
 
-  it("古い名前（? なしの io.exists / regex.matches / num.eq、廃止された Int と int.*）が出てこない", () => {
-    for (const e of EXAMPLES) {
-      expect(e.code).not.toMatch(/io\.exists([^?]|$)/);
-      expect(e.code).not.toMatch(/regex\.matches([^?]|$)/);
-      expect(e.code).not.toMatch(/int\.eq([^?]|$)/);
-      expect(e.code).not.toMatch(/\bInt\b/);
-      expect(e.code).not.toMatch(/\bint\./);
-    }
+  it("分岐は case で書く（fact の例）", () => {
+    expect(EXAMPLES.find((e) => e.id === "fact")?.code).toContain("case n");
     expect(EXAMPLES.find((e) => e.id === "regex")?.code).toContain(
-      "regex.matches?",
+      "Regex.matches?",
     );
   });
 
-  it("#pipe の例: 段の開始位置が揃っている", () => {
+  it("|> の例: 段の開始位置が揃っている", () => {
     const lines = EXAMPLES.find((e) => e.id === "pipe")!.code.split("\n");
-    const first = lines.find((l) => l.includes("(list.range"))!;
-    const second = lines.find((l) => l.includes("(list.filter"))!;
-    const last = lines.find((l) => l.includes("list.sum"))!;
-    expect(second.indexOf("(list.filter")).toBe(first.indexOf("(list.range"));
-    expect(last.indexOf("list.sum")).toBe(first.indexOf("(list.range"));
+    const stages = lines.filter((l) => l.includes("|>"));
+    expect(stages).toHaveLength(3);
+    const at = stages[0].indexOf("|>");
+    for (const l of stages) expect(l.indexOf("|>")).toBe(at);
   });
 
-  it("#map の例: (pair …) の開始位置が揃っている", () => {
-    const lines = EXAMPLES.find((e) => e.id === "map")!.code.split("\n");
-    const pairs = lines.filter((l) => l.includes("(pair"));
-    expect(pairs).toHaveLength(3);
-    const at = pairs[0].indexOf("(pair");
-    for (const l of pairs) expect(l.indexOf("(pair")).toBe(at);
-  });
-
-  it("階乗の例: #case の2つ目のアームが1つ目と開始位置を揃えている", () => {
+  it("階乗の例: case の枝の -> の位置が揃っている", () => {
     const lines = EXAMPLES.find((e) => e.id === "fact")!.code.split("\n");
-    const first = lines.find((l) => l.includes("(true ,"))!;
-    const second = lines.find((l) => l.includes("(false ,"))!;
-    expect(second.indexOf("(false")).toBe(first.indexOf("(true"));
+    const arms = lines.filter((l) => l.trimStart().startsWith("|"));
+    expect(arms).toHaveLength(3);
+    const at = arms[0].indexOf("->");
+    for (const l of arms) expect(l.indexOf("->")).toBe(at);
   });
 
-  it("モックで実行できる（階乗は 120、正規表現は true）", async () => {
+  it("モックで実行できる（階乗は 120、正規表現は True）", async () => {
     const fact = await mockRana.run(
       EXAMPLES.find((e) => e.id === "fact")!.code,
       opts,
@@ -79,7 +64,7 @@ describe("例の一覧（言語仕様の書き方）", () => {
       EXAMPLES.find((e) => e.id === "regex")!.code,
       opts,
     );
-    expect(regex.value).toBe("true");
+    expect(regex.value).toBe("True");
     const io = await mockRana.run(EXAMPLES.find((e) => e.id === "io")!.code, opts);
     expect(io.events).toEqual([{ stream: "out", text: "hello, rei\n" }]);
     const random = await mockRana.run(
@@ -87,5 +72,12 @@ describe("例の一覧（言語仕様の書き方）", () => {
       opts,
     );
     expect(random.events[0].text).toMatch(/^[1-6]\n$/);
+  });
+
+  it("例はモックの字句解析で最後まで読める", () => {
+    for (const e of EXAMPLES) {
+      const tokens = tokenize(e.code);
+      expect(tokens.length).toBeGreaterThan(0);
+    }
   });
 });

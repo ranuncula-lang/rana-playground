@@ -280,8 +280,9 @@ footer {
   color: #90c;
   font-weight: bold;
 }
-.tok-positional {
-  color: #e60;
+.tok-keyword {
+  color: #a0c;
+  font-weight: bold;
 }
 .tok-wildcard {
   color: #999;

@@ -12,8 +12,8 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "wasm",
-  ranaVersion: "0.1.0",
-  languageVersion: "Ranuncula 0.1 Beta",
+  ranaVersion: "0.2.0",
+  languageVersion: "Ranuncula 0.2 Beta",
   wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,

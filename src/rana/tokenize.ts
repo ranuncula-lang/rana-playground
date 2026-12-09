@@ -1,148 +1,231 @@
 import type { Token } from "./types";
 
-// 言語仕様（Ranuncula 0.1、字句規則は Draft 0.27〜0.28 で確定した形）に合わせた字句解析（モック用／色付け確認用）。
-// 本物の Rana が来たら、色付けも Rana の tokenize の結果に差し替わる。
+// 言語仕様（Ranuncula 0.2）の字句規則に合わせた字句解析（モック用）。
+// 本物の Rana を使うときは、色付けも Rana の tokenize の結果になる。
 //
-// 規則の要点:
-// - 文字列リテラルを最優先で読む。中では他の規則は働かない。
-// - 文字列の外では `;` が現れた位置（トークンの途中を含む）から行末までが
-//   コメント（0.22 で範囲コメントは廃止。`;` の数による区別はない）。
-//   コメントは空白と同じく、前後のトークンを区切る。
-// - `;;;` で始まるコメントは文書コメント（doc-comment）として分ける。
-// - ソース先頭の `#!` の行はコメントとして扱う。
-// - 記号は \ : , ( ) # の6つ。前後に空白がなくても1トークン。
-// - `%n` は位置による参照、`_` は wildcard、`_` で始まる名前は private。
-// - 大文字で始まる名前と `->` は型の世界（type）。
-// - 数値: 10進 / 0x / 0b / 小数 / 指数、`_` 区切り、`~` と `-` の負数。
+// 規則の要点（0.2）:
+// - 文字列の外では `;` から行末までがコメント。`;;;` は文書コメント。
+//   ソース先頭の `#!` の行もコメントとして扱う。`,` は空白と同じ。
+// - 文字列: エスケープ（\n、\\、\{、\u{...} など）は escape、
+//   `{` から対応する `}` までは埋め込みで、その波括弧は interpolation、
+//   中身は普通のコードとして字句解析する。
+// - 数: 整数・小数・指数・分数（1/3）・0x / 0b・桁区切り _・f 接尾辞、
+//   `-3` のような負の数も1トークン。
+// - 予約語12個は keyword: type alias case if where has derive deprecated
+//   do ns project extern。
+// - 名前: `List.map` のような点つなぎは1トークン。大文字始まりは type、
+//   `_` は wildcard、`_` で始まる名前は private、演算子（+、|> など）は
+//   identifier。
+// - 記号: \ -> <- | .. @ : ( ) { } [ ]。糖衣は %{ と #record( #copy( #re(。
 
-const SYMBOLS = new Set(["\\", ":", ",", "(", ")"]);
-const WHITESPACE = new Set([" ", "\t", "\n", "\r"]);
+const KEYWORDS = new Set([
+  "type",
+  "alias",
+  "case",
+  "if",
+  "where",
+  "has",
+  "derive",
+  "deprecated",
+  "do",
+  "ns",
+  "project",
+  "extern",
+]);
 
-function isDelimiter(source: string, i: number): boolean {
-  const ch = source[i];
-  if (WHITESPACE.has(ch) || SYMBOLS.has(ch) || ch === "#" || ch === '"') return true;
-  if (ch === ";") return true;
-  return false;
+const SUGARS = ["#record(", "#copy(", "#re("];
+
+function isDigit(ch: string): boolean {
+  return ch >= "0" && ch <= "9";
 }
 
-/** 識別子などの「並び」を i から区切りまで読む（`;;` と `"` でも止まる）。 */
-function readRun(source: string, i: number): number {
-  let j = i;
-  while (j < source.length && !isDelimiter(source, j)) j++;
-  return j;
+function isNameStart(ch: string): boolean {
+  return /[\p{L}_]/u.test(ch);
 }
 
-function tokenizeString(source: string, start: number, tokens: Token[]): number {
-  // source[start] === '"'
-  let segmentFrom = start;
-  let i = start + 1;
-  while (i < source.length) {
-    const ch = source[i];
-    if (ch === "\\") {
-      if (segmentFrom < i) tokens.push({ from: segmentFrom, to: i, kind: "string" });
-      let end: number;
-      if (source[i + 1] === "u" && source[i + 2] === "{") {
-        const close = source.indexOf("}", i + 3);
-        end = close === -1 ? source.length : close + 1;
-      } else {
-        end = Math.min(i + 2, source.length);
-      }
-      tokens.push({ from: i, to: end, kind: "escape" });
-      i = end;
-      segmentFrom = i;
-      continue;
-    }
-    if (ch === '"') {
-      tokens.push({ from: segmentFrom, to: i + 1, kind: "string" });
-      return i + 1;
-    }
-    i++;
-  }
-  // 閉じられていない文字列（仕様では構文エラー。色付けでは文字列として扱う）
-  if (segmentFrom < source.length)
-    tokens.push({ from: segmentFrom, to: source.length, kind: "string" });
-  return source.length;
+function isNameChar(ch: string): boolean {
+  return /[\p{L}\p{N}_?'-]/u.test(ch);
 }
+
+type Ctx = { kind: "interp"; depth: number };
 
 export function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
+  const n = source.length;
   let i = 0;
-  while (i < source.length) {
+  const stack: Ctx[] = [];
+
+  const push = (kind: Token["kind"], from: number, to: number) => {
+    if (to > from) tokens.push({ kind, from, to });
+  };
+
+  // 文字列の中身を読む。segStart はこの部分の開始位置
+  //（開き引用符の位置、または埋め込みの閉じ括弧の次の位置）。
+  function readString(segStart: number) {
+    while (i < n) {
+      const ch = source[i];
+      if (ch === "\\") {
+        push("string", segStart, i);
+        let end = i + 2;
+        if (source[i + 1] === "u" && source[i + 2] === "{") {
+          const close = source.indexOf("}", i + 3);
+          end = close === -1 ? n : close + 1;
+        }
+        push("escape", i, Math.min(end, n));
+        i = Math.min(end, n);
+        segStart = i;
+        continue;
+      }
+      if (ch === '"') {
+        i++;
+        push("string", segStart, i);
+        return;
+      }
+      if (ch === "{") {
+        push("string", segStart, i);
+        push("interpolation", i, i + 1);
+        i++;
+        stack.push({ kind: "interp", depth: 0 });
+        return;
+      }
+      i++;
+    }
+    push("string", segStart, i);
+  }
+
+  while (i < n) {
     const ch = source[i];
 
-    // 文字列を最優先
+    // 埋め込みの中のコードから文字列に戻る
+    if (ch === "}" && stack.length > 0 && stack[stack.length - 1].depth === 0) {
+      push("interpolation", i, i + 1);
+      i++;
+      stack.pop();
+      readString(i);
+      continue;
+    }
+
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === ",") {
+      i++;
+      continue;
+    }
+
+    if (ch === ";" || (i === 0 && source.startsWith("#!"))) {
+      const start = i;
+      while (i < n && source[i] !== "\n") i++;
+      push(source.startsWith(";;;", start) ? "doc-comment" : "comment", start, i);
+      continue;
+    }
+
     if (ch === '"') {
-      i = tokenizeString(source, i, tokens);
+      i++;
+      readString(i - 1);
       continue;
     }
 
-    // コメント（トークンの途中でも `;` から行末まで。0.22 で範囲コメントは廃止）
-    if (ch === ";") {
-      const lineEnd = source.indexOf("\n", i);
-      const end = lineEnd === -1 ? source.length : lineEnd;
-      const kind = source.startsWith(";;;", i) ? "doc-comment" : "comment";
-      tokens.push({ from: i, to: end, kind });
-      i = end;
+    if (source.startsWith("%{", i)) {
+      push("sugar", i, i + 2);
+      i += 2;
       continue;
     }
 
-    // ソース先頭の `#!` の行はコメント
-    if (i === 0 && ch === "#" && source[1] === "!") {
-      const lineEnd = source.indexOf("\n", i);
-      const end = lineEnd === -1 ? source.length : lineEnd;
-      tokens.push({ from: i, to: end, kind: "comment" });
-      i = end;
+    const sugar = SUGARS.find((s) => source.startsWith(s, i));
+    if (sugar) {
+      push("sugar", i, i + sugar.length);
+      i += sugar.length;
       continue;
     }
 
-    if (WHITESPACE.has(ch)) {
+    if (source.startsWith("->", i) || source.startsWith("<-", i)) {
+      push("symbol", i, i + 2);
+      i += 2;
+      continue;
+    }
+
+    if (source.startsWith("..", i)) {
+      push("symbol", i, i + 2);
+      i += 2;
+      continue;
+    }
+
+    if ("\\()[]{}:@".includes(ch)) {
+      if (ch === "{") {
+        const top = stack[stack.length - 1];
+        if (top) top.depth++;
+      }
+      if (ch === "}" && stack.length > 0) {
+        const top = stack[stack.length - 1];
+        if (top.depth > 0) top.depth--;
+      }
+      push("symbol", i, i + 1);
       i++;
       continue;
     }
 
-    if (SYMBOLS.has(ch)) {
-      tokens.push({ from: i, to: i + 1, kind: "symbol" });
-      i++;
+    // 数（-3 のような負の数も含む）
+    if (isDigit(ch) || (ch === "-" && isDigit(source[i + 1] ?? ""))) {
+      const start = i;
+      if (source[i] === "-") i++;
+      if (source.startsWith("0x", i) || source.startsWith("0b", i)) {
+        i += 2;
+        while (i < n && /[0-9a-fA-F_]/.test(source[i])) i++;
+      } else {
+        while (i < n && (isDigit(source[i]) || source[i] === "_")) i++;
+        // 分数 1/3（空白なし）
+        if (source[i] === "/" && isDigit(source[i + 1] ?? "")) {
+          i++;
+          while (i < n && (isDigit(source[i]) || source[i] === "_")) i++;
+        } else {
+          if (source[i] === ".") {
+            i++;
+            while (i < n && (isDigit(source[i]) || source[i] === "_")) i++;
+          }
+          if (source[i] === "e" || source[i] === "E") {
+            let j = i + 1;
+            if (source[j] === "-" || source[j] === "+") j++;
+            if (isDigit(source[j] ?? "")) {
+              i = j;
+              while (i < n && isDigit(source[i])) i++;
+            }
+          }
+        }
+      }
+      if (source[i] === "f") i++;
+      push("number", start, i);
       continue;
     }
 
-    // 構文糖 `#名前` / `#(`
-    if (ch === "#") {
-      let j = i + 1;
-      while (j < source.length && /[A-Za-z0-9_?.!\-]/.test(source[j])) j++;
-      tokens.push({ from: i, to: j, kind: "sugar" });
-      i = j;
+    // 演算子（ただし | 単独は記号）
+    if ("+-*/=<>~^|".includes(ch)) {
+      const start = i;
+      while (i < n && "+-*/=<>~^|".includes(source[i])) i++;
+      const text = source.slice(start, i);
+      push(text === "|" ? "symbol" : "identifier", start, i);
       continue;
     }
 
-    // 位置による参照 %n
-    if (ch === "%") {
-      const j = readRun(source, i);
-      tokens.push({ from: i, to: j, kind: "positional" });
-      i = j;
+    // 名前（点つなぎも1トークン）
+    if (isNameStart(ch)) {
+      const start = i;
+      while (i < n && isNameChar(source[i])) i++;
+      while (source[i] === "." && isNameStart(source[i + 1] ?? "")) {
+        i++;
+        while (i < n && isNameChar(source[i])) i++;
+      }
+      const text = source.slice(start, i);
+      if (!text.includes(".") && KEYWORDS.has(text)) push("keyword", start, i);
+      else if (text === "_") push("wildcard", start, i);
+      else if (text.startsWith("_")) push("private", start, i);
+      // 点つなぎの名前（List.map など）は identifier、単独の大文字始まりは type
+      else if (!text.includes(".") && /^\p{Lu}/u.test(text)) push("type", start, i);
+      else push("identifier", start, i);
       continue;
     }
 
-    // 数値（~ と - の負数を含む）。数字で始まる並びは全体で数値として扱う。
-    if (
-      /[0-9]/.test(ch) ||
-      ((ch === "~" || ch === "-") && /[0-9]/.test(source[i + 1] ?? ""))
-    ) {
-      const j = readRun(source, i);
-      tokens.push({ from: i, to: j, kind: "number" });
-      i = j;
-      continue;
-    }
-
-    // それ以外は識別子
-    const j = readRun(source, i);
-    const text = source.slice(i, j);
-    let kind: Token["kind"] = "identifier";
-    if (text === "_") kind = "wildcard";
-    else if (text.startsWith("_")) kind = "private";
-    else if (/^[A-Z]/.test(text) || text === "->") kind = "type";
-    tokens.push({ from: i, to: j, kind });
-    i = j;
+    // それ以外の1文字は記号として読み飛ばす
+    push("symbol", i, i + 1);
+    i++;
   }
+
   return tokens;
 }
