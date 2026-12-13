@@ -8,27 +8,28 @@ import { isPositionless, type Diagnostic } from "../src/rana/types";
 
 describe("日本語・絵文字を含むソースの位置（UTF-16）", () => {
   it("tokenize: 絵文字は2単位、日本語は1文字1単位で数える", async () => {
-    const src = '"😀" 注 ;; 注釈\nx : 1';
+    const src = '"😀" 注 ; 注釈\nx: 1,';
     const tokens = await mockRana.tokenize(src);
     const slices = tokens.map((t) => [src.slice(t.from, t.to), t.kind]);
     expect(slices).toEqual([
       ['"😀"', "string"],
       ["注", "identifier"],
-      [";; 注釈", "comment"],
+      ["; 注釈", "comment"],
       ["x", "identifier"],
       [":", "symbol"],
       ["1", "number"],
+      [",", "symbol"],
     ]);
     // 文字列トークンは " + 絵文字(2) + " で 0..4
     expect(tokens[0]).toMatchObject({ from: 0, to: 4 });
   });
 
   it("診断: 日本語と絵文字の後ろにある対象の位置がずれない", async () => {
-    const src = ";; 日本語の注釈 😀\nmock:error";
+    const src = "; 日本語の注釈 😀\nmock:error";
     const result = await mockRana.check(src);
     const at = src.indexOf("mock:error");
-    // ';; ' + 日本語6文字 + ' ' + 絵文字(2単位) + 改行 = 13
-    expect(at).toBe(13);
+    // '; ' + 日本語6文字 + ' ' + 絵文字(2単位) + 改行 = 12
+    expect(at).toBe(12);
     expect(result.diagnostics).toHaveLength(1);
     expect(result.diagnostics[0]).toMatchObject({
       from: at,

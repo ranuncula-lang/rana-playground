@@ -80,8 +80,8 @@ function commonDiagnostics(source: string): Diagnostic[] {
 }
 
 export const mockRana: RanaModule = {
-  version: "mock-0.2.0",
-  languageVersion: "Ranuncula 0.2 Beta",
+  version: "mock-0.8.1",
+  languageVersion: "Ranuncula 0.8 Beta",
 
   tokenize(source) {
     return tokenize(source);

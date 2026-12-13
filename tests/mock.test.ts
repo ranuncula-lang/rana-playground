@@ -5,18 +5,18 @@ const opts = { stdin: "", args: [] as string[], maxMemoryBytes: 256 * 1024 * 102
 
 describe("モック Rana の取り決め", () => {
   it("version と languageVersion を公開する", () => {
-    expect(mockRana.version).toBe("mock-0.2.0");
-    expect(mockRana.languageVersion).toBe("Ranuncula 0.2 Beta");
+    expect(mockRana.version).toBe("mock-0.8.1");
+    expect(mockRana.languageVersion).toBe("Ranuncula 0.8 Beta");
   });
 
   it("run: fact を含むと値 120 を返す", async () => {
-    const r = await mockRana.run("main: fact 5", opts);
+    const r = await mockRana.run("main: fact 5,", opts);
     expect(r.value).toBe("120");
     expect(r.exitCode).toBe(0);
   });
 
   it("run: Io.read-line は標準入力の1行目を使う", async () => {
-    const r = await mockRana.run("main: do { name <- Io.read-line }", {
+    const r = await mockRana.run("main: do { name <- Io.read-line, },", {
       ...opts,
       stdin: "rei\n",
     });
@@ -24,17 +24,17 @@ describe("モック Rana の取り決め", () => {
   });
 
   it("run: Io.args は引数を返す", async () => {
-    const r = await mockRana.run("main: Io.args", { ...opts, args: ["a", "b"] });
+    const r = await mockRana.run("main: Io.args,", { ...opts, args: ["a", "b"] });
     expect(r.events[0]).toEqual({ stream: "out", text: "a b\n" });
   });
 
   it("run: mock:exit N で終了コードが N になる", async () => {
-    const r = await mockRana.run("; mock:exit 3\nmain: 1", opts);
+    const r = await mockRana.run("; mock:exit 3\nmain: 1,", opts);
     expect(r.exitCode).toBe(3);
   });
 
   it("run: mock:stderr で err イベントが出る", async () => {
-    const r = await mockRana.run("; mock:stderr\nmain: 1", opts);
+    const r = await mockRana.run("; mock:stderr\nmain: 1,", opts);
     expect(r.events.some((e) => e.stream === "err")).toBe(true);
   });
 
@@ -58,9 +58,9 @@ describe("モック Rana の取り決め", () => {
   });
 
   it("test: 通常は成功、mock:fail で失敗", async () => {
-    const ok = await mockRana.test("main: 1");
+    const ok = await mockRana.test("main: 1,");
     expect(ok.results.every((r) => r.pass)).toBe(true);
-    const ng = await mockRana.test("; mock:fail\nmain: 1");
+    const ng = await mockRana.test("; mock:fail\nmain: 1,");
     expect(ng.results.some((r) => !r.pass)).toBe(true);
   });
 

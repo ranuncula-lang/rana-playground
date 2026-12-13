@@ -1,22 +1,23 @@
 import type { Token } from "./types";
 
-// 言語仕様（Ranuncula 0.2）の字句規則に合わせた字句解析（モック用）。
+// 言語仕様（Ranuncula 0.8）の字句規則に合わせた字句解析（モック用）。
 // 本物の Rana を使うときは、色付けも Rana の tokenize の結果になる。
 //
-// 規則の要点（0.2）:
+// 規則の要点（0.8）:
 // - 文字列の外では `;` から行末までがコメント。`;;;` は文書コメント。
-//   ソース先頭の `#!` の行もコメントとして扱う。`,` は空白と同じ。
-// - 文字列: エスケープ（\n、\\、\{、\u{...} など）は escape、
-//   `{` から対応する `}` までは埋め込みで、その波括弧は interpolation、
-//   中身は普通のコードとして字句解析する。
+//   ソース先頭の `#!` の行もコメントとして扱う。
+// - 文字列: エスケープ（\n、\\、\u{...} など）は escape、
+//   `\(` から対応する `)` までは埋め込みで、その括弧は interpolation、
+//   中身は普通のコードとして字句解析する。`{` と `}` はただの文字。
 // - 数: 整数・小数・指数・分数（1/3）・0x / 0b・桁区切り _・f 接尾辞、
-//   `-3` のような負の数も1トークン。
-// - 予約語12個は keyword: type alias case if where has derive deprecated
-//   do ns project extern。
+//   `-3` のような負の数も1トークン。`1..5` は `1`、`..`、`5` に分かれる。
+// - 予約語14個は keyword: type alias case if where has derive deprecated
+//   do project extern effect handle resume。
 // - 名前: `List.map` のような点つなぎは1トークン。大文字始まりは type、
 //   `_` は wildcard、`_` で始まる名前は private、演算子（+、|> など）は
 //   identifier。
-// - 記号: \ -> <- | .. @ : ( ) { } [ ]。糖衣は %{ と #record( #copy( #re(。
+// - 記号: \ . -> <- | .. ..= @ : , ( ) { } [ ]。
+//   糖衣は %{ と #record( #copy( #re(。
 
 const KEYWORDS = new Set([
   "type",
@@ -28,9 +29,11 @@ const KEYWORDS = new Set([
   "derive",
   "deprecated",
   "do",
-  "ns",
   "project",
   "extern",
+  "effect",
+  "handle",
+  "resume",
 ]);
 
 const SUGARS = ["#record(", "#copy(", "#re("];
@@ -64,6 +67,13 @@ export function tokenize(source: string): Token[] {
   function readString(segStart: number) {
     while (i < n) {
       const ch = source[i];
+      if (ch === "\\" && source[i + 1] === "(") {
+        push("string", segStart, i);
+        push("interpolation", i, i + 2);
+        i += 2;
+        stack.push({ kind: "interp", depth: 0 });
+        return;
+      }
       if (ch === "\\") {
         push("string", segStart, i);
         let end = i + 2;
@@ -81,13 +91,6 @@ export function tokenize(source: string): Token[] {
         push("string", segStart, i);
         return;
       }
-      if (ch === "{") {
-        push("string", segStart, i);
-        push("interpolation", i, i + 1);
-        i++;
-        stack.push({ kind: "interp", depth: 0 });
-        return;
-      }
       i++;
     }
     push("string", segStart, i);
@@ -97,7 +100,7 @@ export function tokenize(source: string): Token[] {
     const ch = source[i];
 
     // 埋め込みの中のコードから文字列に戻る
-    if (ch === "}" && stack.length > 0 && stack[stack.length - 1].depth === 0) {
+    if (ch === ")" && stack.length > 0 && stack[stack.length - 1].depth === 0) {
       push("interpolation", i, i + 1);
       i++;
       stack.pop();
@@ -105,7 +108,7 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
-    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === ",") {
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
       i++;
       continue;
     }
@@ -142,21 +145,22 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
+    if (source.startsWith("..=", i)) {
+      push("symbol", i, i + 3);
+      i += 3;
+      continue;
+    }
+
     if (source.startsWith("..", i)) {
       push("symbol", i, i + 2);
       i += 2;
       continue;
     }
 
-    if ("\\()[]{}:@".includes(ch)) {
-      if (ch === "{") {
-        const top = stack[stack.length - 1];
-        if (top) top.depth++;
-      }
-      if (ch === "}" && stack.length > 0) {
-        const top = stack[stack.length - 1];
-        if (top.depth > 0) top.depth--;
-      }
+    if ("\\()[]{}:@,.".includes(ch)) {
+      const top = stack[stack.length - 1];
+      if (top && ch === "(") top.depth++;
+      if (top && ch === ")" && top.depth > 0) top.depth--;
       push("symbol", i, i + 1);
       i++;
       continue;
@@ -176,7 +180,8 @@ export function tokenize(source: string): Token[] {
           i++;
           while (i < n && (isDigit(source[i]) || source[i] === "_")) i++;
         } else {
-          if (source[i] === ".") {
+          // 小数点。ただし 1..5 の .. は範囲の記号なので読まない
+          if (source[i] === "." && source[i + 1] !== ".") {
             i++;
             while (i < n && (isDigit(source[i]) || source[i] === "_")) i++;
           }

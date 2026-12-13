@@ -1,7 +1,8 @@
 // 例の一覧。すべて本物の Rana で実行して結果を確認してある。
-// 言語仕様（Ranuncula 0.2）の書き方の慣習に従う:
-// - プログラムは `project { entry: Main.main }` で始め、
+// 言語仕様（Ranuncula 0.8）の書き方の慣習に従う:
+// - プログラムは `project { entry: Main.main, },` で始め、
 //   実行されるのは `main` の束縛（Io なら実行、それ以外は値が表示される）
+// - ブロックの中のものは、最後のものも含めて `,` で終える
 // - 型注釈は、同じ名前の別の束縛として分けて書く
 // - 真偽の分岐は case で書く（Bool はただの直和型）
 // - 並列の要素（case の枝など）は開始位置をそろえる
@@ -13,9 +14,7 @@ export interface Example {
   code: string;
 }
 
-const HEADER = `project {
-  entry: Main.main
-}
+const HEADER = `project { entry: Main.main, },
 
 `;
 
@@ -26,11 +25,11 @@ export const EXAMPLES: Example[] = [
     code:
       HEADER +
       `main: do {
-  name <- Io.read-line
+  name <- Io.read-line,
   case name
-    | Some n -> Io.println "hello, {n}"
-    | None   -> Io.exit 1
-}
+    | Some n -> Io.println "hello, \\(n)"
+    | None   -> Io.exit 1,
+},
 `,
   },
   {
@@ -38,13 +37,13 @@ export const EXAMPLES: Example[] = [
     title: "階乗（再帰と case）",
     code:
       HEADER +
-      `fact: Num -> Num
-fact: \\n -> case n
+      `fact: Num -> Num,
+fact: \\n. case n
   | 0            -> 1
   | n if (< 0 n) -> * n (fact (- n 1))
-  | _            -> 0
+  | _            -> 0,
 
-main: fact 5
+main: fact 5,
 `,
   },
   {
@@ -52,26 +51,26 @@ main: fact 5
     title: "パターン（リストの形で分ける）",
     code:
       HEADER +
-      `describe: List Num -> Text
-describe: \\xs -> case xs
+      `describe: List Num -> Text,
+describe: \\xs. case xs
   | []  -> "empty"
-  | [x] -> "one: {x}"
-  | _   -> "many"
+  | [x] -> "one: \\(x)"
+  | _   -> "many",
 
-main: describe [7]
+main: describe [7],
 `,
   },
   {
     id: "pipe",
-    title: "|> と List の高階関数",
+    title: "|> と高階関数",
     code:
       HEADER +
-      `even?: \\n -> = (mod n 2) 0
+      `even?: \\n. = (mod n 2) 0,
 
-main: List.range 1 100
+main: [1 ..= 100]
   |> List.filter even?
-  |> List.map (\\x -> * x x)
-  |> List.sum
+  |> map (\\x. * x x)
+  |> fold + 0,
 `,
   },
   {
@@ -79,11 +78,11 @@ main: List.range 1 100
     title: "テキスト処理（Text と Set）",
     code:
       HEADER +
-      `sentence: "the cat sat on the mat the cat"
-total: List.length (Text.words sentence)
-unique: Set.size (Set.of (Text.words sentence))
+      `sentence: "the cat sat on the mat the cat",
+total: List.length (Text.words sentence),
+unique: Set.size (Set.of (Text.words sentence)),
 
-main: "{total} 語のうち、違う単語は {unique} 種類です"
+main: "\\(total) 語のうち、違う単語は \\(unique) 種類です",
 `,
   },
   {
@@ -91,9 +90,9 @@ main: "{total} 語のうち、違う単語は {unique} 種類です"
     title: "Map リテラルと Map.get",
     code:
       HEADER +
-      `prices: %{"apple" 120, "pear" 90}
+      `prices: %{"apple" 120 "pear" 90},
 
-main: Map.get "apple" prices
+main: Map.get "apple" prices,
 `,
   },
   {
@@ -101,7 +100,7 @@ main: Map.get "apple" prices
     title: "Set.of と Set.union",
     code:
       HEADER +
-      `main: Set.union (Set.of [3 1 2]) (Set.of [2 4]) |> Set.to-list
+      `main: Set.union (Set.of [3 1 2]) (Set.of [2 4]) |> Set.to-list,
 `,
   },
   {
@@ -109,10 +108,10 @@ main: Map.get "apple" prices
     title: "文字列の埋め込み",
     code:
       HEADER +
-      `name: "rei"
-age: 20
+      `name: "rei",
+age: 20,
 
-main: "{name} は {age} 歳です。波括弧は \\{ と書きます"
+main: "\\(name) は \\(age) 歳です。波括弧は { } と書きます",
 `,
   },
   {
@@ -120,7 +119,7 @@ main: "{name} は {age} 歳です。波括弧は \\{ と書きます"
     title: "数（正確な有理数）",
     code:
       HEADER +
-      `main: + 1/3 1/3
+      `main: + 1/3 1/3,
 `,
   },
   {
@@ -128,9 +127,9 @@ main: "{name} は {age} 歳です。波括弧は \\{ と書きます"
     title: "正規表現",
     code:
       HEADER +
-      `email: #re("([a-z]+)@([a-z0-9.]+)")
+      `email: #re("([a-z]+)@([a-z0-9.]+)"),
 
-main: Regex.matches? email "rei@rei78.cc"
+main: Regex.matches? email "rei@rei78.cc",
 `,
   },
   {
@@ -139,10 +138,10 @@ main: Regex.matches? email "rei@rei78.cc"
     code:
       HEADER +
       `main: do {
-  seed <- Io.seed
-  r: Random.int 1 6 seed
-  Io.println (show (Pair.fst r))
-}
+  seed <- Io.seed,
+  r: Random.int 1 6 seed,
+  Io.println (inspect (Pair.fst r)),
+},
 `,
   },
   {
@@ -150,11 +149,11 @@ main: Regex.matches? email "rei@rei78.cc"
     title: "パス（Path.name）",
     code:
       HEADER +
-      `p: "docs/report.txt"
+      `p: "docs/report.txt",
 
 main: case (Path.name p)
-  | Some name -> "ファイル名は {name} です"
-  | None      -> "ファイル名がありません"
+  | Some name -> "ファイル名は \\(name) です"
+  | None      -> "ファイル名がありません",
 `,
   },
 ];

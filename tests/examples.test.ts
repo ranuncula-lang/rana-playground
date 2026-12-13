@@ -5,7 +5,7 @@ import { tokenize } from "../src/rana/tokenize";
 
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
-describe("例の一覧（言語仕様 0.2 の書き方）", () => {
+describe("例の一覧（言語仕様 0.8 の書き方）", () => {
   it("例が12件あり、すべて project { で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
       "io",
@@ -24,10 +24,11 @@ describe("例の一覧（言語仕様 0.2 の書き方）", () => {
     for (const e of EXAMPLES) expect(e.code.startsWith("project {")).toBe(true);
   });
 
-  it("0.1 の廃止された形（#ns / #case / #list / #fmt / %1 / 小文字の名前空間）が出てこない", () => {
+  it("廃止された形（#ns / #case / #list / #fmt / %1 / 小文字の名前空間 / show）が出てこない", () => {
     for (const e of EXAMPLES) {
       expect(e.code).not.toMatch(/#ns|#case|#list|#sum|#fmt|#pipe|#io|%1/);
       expect(e.code).not.toMatch(/\b(list|text|num|io|map|set|regex|path|random)\./);
+      expect(e.code).not.toMatch(/\bshow\b/);
     }
   });
 

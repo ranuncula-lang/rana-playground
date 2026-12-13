@@ -4,7 +4,7 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は **本物の wasm 版 Rana 0.2.0**（言語 Ranuncula 0.2 Beta）で動いています。
+現在は **本物の wasm 版 Rana 0.8.1**（言語 Ranuncula 0.8 Beta）で動いています。
 Rana の成果物はビルド時に GitHub リリースから取得して同梱します
 （実行時に GitHub からは読みません）。試験用のモック Rana
 （JavaScript 製）も残してあり、設定で切り替えられます。
@@ -39,9 +39,10 @@ Worker の中では Rana はメモリ使用量を測れないため、深い再�
 Worker の異常終了を検知して「メモリが足りないか、実行が異常終了
 しました」と表示し、Worker を作り直すので、続けて実行できます。
 
-0.2 では run に `project { entry: Main.main }` が要るので、入力に
+run には `project { entry: Main.main, },` が要るので、入力に
 `project {` がない場合は自動で足すモードがあります（切り替え可能）。
-`main:` の束縛があればヘッダだけ、式だけの入力なら `main: ` も足します。
+`main:` の束縛があればヘッダだけ、式だけの入力なら `main: ` と
+終わりの `,` も足します。
 診断の位置は、足した接頭辞の分を差し引いて元の入力の位置に戻して
 表示します。
 
@@ -70,8 +71,8 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 モックは `src/rana/mock.ts`。`tokenize` だけは言語仕様の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.2.0`）と `languageVersion`
-（`Ranuncula 0.2 Beta`）を返します。モックで動かす場合は設定ファイルの
+モックも本物と同じく `version`（`mock-0.8.1`）と `languageVersion`
+（`Ranuncula 0.8 Beta`）を返します。モックで動かす場合は設定ファイルの
 `mode` を `"mock"` にしてください（版はモックのものが表示され、
 本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
 モック動作の確認として想定どおりです）。
@@ -100,8 +101,8 @@ error の診断を出します。
 ```json
 {
   "mode": "wasm",
-  "ranaVersion": "0.2.0",
-  "languageVersion": "Ranuncula 0.2 Beta",
+  "ranaVersion": "0.8.1",
+  "languageVersion": "Ranuncula 0.8 Beta",
   "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -182,7 +183,7 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    `import(wasmUrl)` して、その default export だけを使う
    （globalThis への対応はしない）。
 2. **版の公開**: モジュールは `version`（Rana の版）と `languageVersion`
-   （言語の版、例: `Ranuncula 0.2 Beta`）も公開する。画面に表示する版は、設定ファイルの値ではなく
+   （言語の版、例: `Ranuncula 0.8 Beta`）も公開する。画面に表示する版は、設定ファイルの値ではなく
    **モジュールが返した値**とする。設定ファイルに書いた版とモジュールの版が
    食い違う場合は、画面に警告を出す。モックも同じく `version` と
    `languageVersion` を返す。
@@ -207,10 +208,10 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    `tokenize` はエラーにせず色付けを続ける。引数と標準入力の
    対になっていないサロゲートは U+FFFD になる（どちらも Rana 側の処理）。
 
-Rana 0.2.0 で確かめた数値（Node）:
+Rana 0.8.1 で確かめた数値（Node）:
 
-- 起動（モジュールの読み込み）: 約110ms。
-- `tokenize`: 10,000行（約269,000文字）で約138ms。
+- 起動（モジュールの読み込み）: 約38ms。
+- `tokenize`: 10,000行（約259,000文字）で約96ms。
   編集のたびの呼び出しは 150ms のデバウンスのまま。
 - 終了コード: 検査のエラーで終わる `run` は 2、実行時の失敗は 3
   （どちらも仕様どおり）。
@@ -225,6 +226,22 @@ Rana 0.2.0 で確かめた数値（Node）:
   束縛だけのソースも `run` でそのまま動くようになった。
   （この単独ソースの扱いは 0.2 で変わり、entry の宣言が要るように
   なった。下の 0.2.0 の節を見てください。）
+
+0.8.1 での変更（0.2 から 0.3〜0.8 をまとめて対応）:
+
+- ブロックの中のものは、最後のものも含めて `,` で終える（A48）。
+  改行と字下げは意味を持たない。`project { entry: Main.main, },`。
+- ラムダは `\x. 本体`（引数の後の `.`）。文字列の埋め込みは `\(式)`。
+  `show` は `inspect` に改名。名前空間は `Geo: { ... },` の束縛で作り、
+  予約語 `ns` はなくなった（代わりに `effect`、`handle`、`resume`）。
+- 効果（`Eff`、`Fail`、ハンドラ）が入った。ファイル入出力は
+  `Fail Error` 効果を起こし、受け止めていないと entry で検査エラー
+  （E0540）になる。`Fail.to-result` で受け止めると
+  `Err (IoError "…: not available in the browser version")` が返る。
+- `map`、`fold`、`then`、`pure` がプレリュードの共通の名前になった
+  （`List.map` は置かれない。`List.filter` は残る）。
+- 例は全部 0.8 の書き方に書き直し、本物で実行確認した。
+  「自動で足す」は式だけの入力に終わりの `,` も足すようになった。
 
 0.2.0 での変更（構文の全面刷新。0.1 の形は読まれない）:
 
