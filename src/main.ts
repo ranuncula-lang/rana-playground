@@ -88,21 +88,34 @@ async function main(): Promise<void> {
   const editor = createEditor(
     el("editor"),
     shared ?? DEFAULT_CODE,
-    () => {
-      clearTimeout(highlightTimer);
-      highlightTimer = setTimeout(() => void refreshHighlight(), 150);
-    },
+    () => scheduleHighlight(),
     // :wq と Ctrl-Enter からの実行要求は、実行ボタンと同じ経路で受ける
     () => runButton.click(),
   );
   // vim はデフォルトで有効（チェックボックスの初期状態に合わせる）
   editor.setVimEnabled(vimBox.checked);
 
+  function scheduleHighlight(delay = 150): void {
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => void refreshHighlight(), delay);
+  }
+
   async function refreshHighlight(): Promise<void> {
+    // IME の変換中は装飾を変えない（変換が切れるのを防ぐ）。確定後にやり直す。
+    if (editor.isComposing()) {
+      scheduleHighlight();
+      return;
+    }
     const code = editor.getCode();
     try {
       const tokens = await client.tokenize(code);
-      editor.applyTokens(tokens);
+      if (editor.isComposing()) {
+        scheduleHighlight();
+        return;
+      }
+      // 待っている間に入力が進んでいたら古い結果なので捨てる
+      // （次の入力で予約された tokenize が新しい結果を付ける）。
+      editor.applyTokens(tokens, code);
     } catch {
       // 色付けの失敗は致命的でないので無視する
     }
@@ -119,9 +132,11 @@ async function main(): Promise<void> {
     }));
   }
 
-  function showDiagnostics(diagnostics: Diagnostic[]): void {
+  function showDiagnostics(diagnostics: Diagnostic[], source: string): void {
     diagnosticsList.replaceChildren();
-    editor.applyDiagnostics(diagnostics);
+    // 実行中に編集されていたら、位置がずれるので下線は引かない（一覧は出す）。
+    const current = editor.applyDiagnostics(diagnostics, source);
+    if (!current) editor.applyDiagnostics([], editor.getCode());
     if (diagnostics.length === 0) {
       const li = document.createElement("li");
       li.textContent = "診断はありません";
@@ -138,7 +153,7 @@ async function main(): Promise<void> {
         li.textContent = label;
       } else {
         li.textContent = `${label}（位置 ${d.from}）`;
-        li.addEventListener("click", () => editor.gotoPosition(d.from));
+        if (current) li.addEventListener("click", () => editor.gotoPosition(d.from));
       }
       diagnosticsList.append(li);
     }
@@ -151,20 +166,21 @@ async function main(): Promise<void> {
     stopButton.disabled = !busy;
   }
 
-  function prepare(): { wrapped: WrappedSource } {
+  function prepare(): { wrapped: WrappedSource; source: string } {
     output.replaceChildren();
     exitInfo.textContent = "";
     testsList.replaceChildren();
-    const wrapped = wrapSource(editor.getCode(), autowrapBox.checked);
+    const source = editor.getCode();
+    const wrapped = wrapSource(source, autowrapBox.checked);
     if (wrapped.wrapped) {
       status.textContent = "#ns(main …) で包んで実行します（診断の位置は元の入力に合わせて表示します）";
     } else {
       status.textContent = "";
     }
-    return { wrapped };
+    return { wrapped, source };
   }
 
-  function showRunResult(result: RunResult, wrapped: WrappedSource): void {
+  function showRunResult(result: RunResult, wrapped: WrappedSource, source: string): void {
     for (const event of result.events) {
       const span = document.createElement("span");
       if (event.stream === "err") span.className = "err";
@@ -184,7 +200,7 @@ async function main(): Promise<void> {
           ? "（実行時の失敗）"
           : "";
     exitInfo.textContent = `終了コード: ${result.exitCode}${meaning}`;
-    showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
+    showDiagnostics(mapDiagnostics(result.diagnostics, wrapped), source);
   }
 
   async function withBusy<T>(job: () => Promise<T>): Promise<T | undefined> {
@@ -201,32 +217,32 @@ async function main(): Promise<void> {
 
   runButton.addEventListener("click", () => {
     void withBusy(async () => {
-      const { wrapped } = prepare();
+      const { wrapped, source } = prepare();
       const args = argsBox.value.split(/\s+/).filter((a) => a.length > 0);
       const result = await client.run(wrapped.code, {
         stdin: stdinBox.value,
         args,
         maxMemoryBytes: config.maxMemoryBytes,
       });
-      showRunResult(result, wrapped);
+      showRunResult(result, wrapped, source);
       status.textContent = "実行が終わりました";
     });
   });
 
   el<HTMLButtonElement>("check").addEventListener("click", () => {
     void withBusy(async () => {
-      const { wrapped } = prepare();
+      const { wrapped, source } = prepare();
       const result = await client.check(wrapped.code);
-      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
+      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped), source);
       status.textContent = "型検査が終わりました";
     });
   });
 
   el<HTMLButtonElement>("test").addEventListener("click", () => {
     void withBusy(async () => {
-      const { wrapped } = prepare();
+      const { wrapped, source } = prepare();
       const result = await client.test(wrapped.code);
-      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
+      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped), source);
       testsList.replaceChildren();
       // 全体の成否を先頭にまとめて出す。
       const failed = result.results.filter((r) => !r.pass).length;
@@ -271,7 +287,18 @@ async function main(): Promise<void> {
     })();
   });
 
-  vimBox.addEventListener("change", () => editor.setVimEnabled(vimBox.checked));
+  // ツールバーのボタンはマウスで押してもフォーカスをエディタから奪わない。
+  // 以前は押したボタンにフォーカスが移り、実行中はそのボタンが無効化されるため
+  // フォーカスが body に落ちて、続けて打ったキーがどこにも入らなかった。
+  // （Tab キーでボタンへ移ってからの操作はこれまでどおりできる）
+  for (const button of document.querySelectorAll<HTMLButtonElement>(".toolbar button")) {
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+  }
+
+  vimBox.addEventListener("change", () => {
+    editor.setVimEnabled(vimBox.checked);
+    editor.focus();
+  });
 
   const examplesSelect = el<HTMLSelectElement>("examples");
   for (const example of EXAMPLES) {
@@ -287,6 +314,7 @@ async function main(): Promise<void> {
     status.textContent = `例「${example.title}」を読み込みました`;
     examplesSelect.value = "";
     void refreshHighlight();
+    editor.focus();
   });
 
   void refreshHighlight();

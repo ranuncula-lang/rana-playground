@@ -59,38 +59,35 @@ export function buildDecorations(tokens: Token[], diagnostics: Diagnostic[]): De
 }
 
 interface HighlightState {
-  tokens: Token[];
-  diagnostics: Diagnostic[];
-  decorations: DecorationSet;
+  tokens: DecorationSet;
+  diagnostics: DecorationSet;
 }
 
 const highlightField = StateField.define<HighlightState>({
   create() {
-    return { tokens: [], diagnostics: [], decorations: Decoration.none };
+    return { tokens: Decoration.none, diagnostics: Decoration.none };
   },
   update(value, tr) {
     let { tokens, diagnostics } = value;
-    let changed = false;
-    for (const e of tr.effects) {
-      if (e.is(setTokens)) {
-        tokens = e.value;
-        changed = true;
-      }
-      if (e.is(setDiagnostics)) {
-        diagnostics = e.value;
-        changed = true;
-      }
-    }
-    if (changed) {
-      return { tokens, diagnostics, decorations: buildDecorations(tokens, diagnostics) };
-    }
+    // 入力があったら、既存の装飾は捨てずに変更に合わせてずらす。
+    // 以前は入力のたびに全部捨てて、次の tokenize 結果で全部付け直していたため、
+    // 1文字ごとに文書全体の DOM が2回描き直され、IME の変換が切れたり
+    // カーソル・フォーカスが不安定になったりしていた。
     if (tr.docChanged) {
-      // 位置がずれるので、次の tokenize 結果が来るまで装飾を落とす
-      return { tokens, diagnostics, decorations: Decoration.none };
+      tokens = tokens.map(tr.changes);
+      diagnostics = diagnostics.map(tr.changes);
     }
-    return value;
+    for (const e of tr.effects) {
+      if (e.is(setTokens)) tokens = buildDecorations(e.value, []);
+      if (e.is(setDiagnostics)) diagnostics = buildDecorations([], e.value);
+    }
+    if (tokens === value.tokens && diagnostics === value.diagnostics) return value;
+    return { tokens, diagnostics };
   },
-  provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
+  provide: (f) => [
+    EditorView.decorations.from(f, (v) => v.tokens),
+    EditorView.decorations.from(f, (v) => v.diagnostics),
+  ],
 });
 
 export interface EditorHandle {
@@ -98,8 +95,12 @@ export interface EditorHandle {
   getCode(): string;
   setCode(code: string): void;
   setVimEnabled(enabled: boolean): void;
-  applyTokens(tokens: Token[]): void;
-  applyDiagnostics(diagnostics: Diagnostic[]): void;
+  /** forCode が今の文書と違えば（結果が古ければ）何もせず false を返す。 */
+  applyTokens(tokens: Token[], forCode: string): boolean;
+  applyDiagnostics(diagnostics: Diagnostic[], forCode: string): boolean;
+  /** IME で変換中か（変換中に装飾を変えると変換が切れることがある）。 */
+  isComposing(): boolean;
+  focus(): void;
   gotoPosition(pos: number): void;
 }
 
@@ -156,12 +157,18 @@ export function createEditor(
         effects: vimCompartment.reconfigure(enabled ? vim() : []),
       });
     },
-    applyTokens(tokens: Token[]) {
+    applyTokens(tokens: Token[], forCode: string) {
+      if (view.state.doc.toString() !== forCode) return false;
       view.dispatch({ effects: setTokens.of(tokens) });
+      return true;
     },
-    applyDiagnostics(diagnostics: Diagnostic[]) {
+    applyDiagnostics(diagnostics: Diagnostic[], forCode: string) {
+      if (view.state.doc.toString() !== forCode) return false;
       view.dispatch({ effects: setDiagnostics.of(diagnostics) });
+      return true;
     },
+    isComposing: () => view.composing || view.compositionStarted,
+    focus: () => view.focus(),
     gotoPosition(pos: number) {
       const clamped = Math.max(0, Math.min(pos, view.state.doc.length));
       view.dispatch({ selection: { anchor: clamped } });
