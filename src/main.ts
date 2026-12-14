@@ -46,6 +46,10 @@ async function loadConfig(): Promise<RanaConfig> {
 async function main(): Promise<void> {
   const config = await loadConfig();
   const client = new RanaClient(config, browserWorkerFactory);
+  // 色付け（tokenize）専用の Worker。実行と同じ Worker だと、
+  // 重いプログラムの実行中（最大10秒）は色付けが順番待ちで止まり、
+  // その間に打った文字に色が付かなかった。
+  const highlighter = new RanaClient(config, browserWorkerFactory);
 
   // 版は設定ファイルではなく、読み込んだモジュールが返した値を表示する。
   // 設定ファイルと食い違う場合は警告を出す。
@@ -125,7 +129,7 @@ async function main(): Promise<void> {
     }
     const code = editor.getCode();
     try {
-      const tokens = await client.tokenize(code);
+      const tokens = await highlighter.tokenize(code);
       if (editor.isComposing()) {
         scheduleHighlight();
         return;
@@ -231,9 +235,6 @@ async function main(): Promise<void> {
       return undefined;
     } finally {
       setBusy(false);
-      // 打ち切り・異常終了で Worker を作り直すと、待っていた色付けも
-      // 失われるので、ここで付け直す。
-      scheduleHighlight(0);
     }
   }
 
@@ -293,7 +294,6 @@ async function main(): Promise<void> {
     client.stop();
     status.textContent = "停止しました（Worker を作り直しました）";
     setBusy(false);
-    scheduleHighlight(0);
   });
 
   el<HTMLButtonElement>("share").addEventListener("click", () => {
