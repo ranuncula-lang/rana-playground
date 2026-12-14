@@ -8,6 +8,7 @@ import {
   type RunResult,
 } from "./rana/types";
 import { encodeShareCode, readSharedCode } from "./share";
+import { defaultStorage, loadState, saveState } from "./storage";
 import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
@@ -83,12 +84,28 @@ async function main(): Promise<void> {
   const runButton = el<HTMLButtonElement>("run");
   const stopButton = el<HTMLButtonElement>("stop");
 
+  // 書きかけのコードと設定を復元する。共有 URL で開いた場合はそちらを優先する。
+  const storage = defaultStorage();
+  const saved = loadState(storage);
+  if (saved.stdin !== undefined) stdinBox.value = saved.stdin;
+  if (saved.args !== undefined) argsBox.value = saved.args;
+  if (saved.vim !== undefined) vimBox.checked = saved.vim;
+  if (saved.autowrap !== undefined) autowrapBox.checked = saved.autowrap;
+
   const shared = await readSharedCode(location.hash);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const editor = createEditor(
     el("editor"),
-    shared ?? DEFAULT_CODE,
-    () => scheduleHighlight(),
+    shared ?? saved.code ?? DEFAULT_CODE,
+    () => {
+      scheduleHighlight();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => saveState(storage, { code: editor.getCode() }), 300);
+      // 共有 URL のコードを書き換えたら、URL の # を外す。
+      // 残したままだと、再読み込みで編集前の共有コードに戻ってしまう。
+      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    },
     // :wq と Ctrl-Enter からの実行要求は、実行ボタンと同じ経路で受ける
     () => runButton.click(),
   );
@@ -124,11 +141,14 @@ async function main(): Promise<void> {
   function mapDiagnostics(
     diagnostics: Diagnostic[],
     wrapped: WrappedSource,
+    source: string,
   ): Diagnostic[] {
+    // 足した `,` などを指す位置は、元の入力の末尾に収める。
+    const max = source.length;
     return diagnostics.map((d) => ({
       ...d,
-      from: unwrapPosition(wrapped, d.from),
-      to: unwrapPosition(wrapped, d.to),
+      from: Math.min(unwrapPosition(wrapped, d.from), max),
+      to: Math.min(unwrapPosition(wrapped, d.to), max),
     }));
   }
 
@@ -166,17 +186,16 @@ async function main(): Promise<void> {
     stopButton.disabled = !busy;
   }
 
-  function prepare(): { wrapped: WrappedSource; source: string } {
+  function prepare(action: string): { wrapped: WrappedSource; source: string } {
     output.replaceChildren();
     exitInfo.textContent = "";
     testsList.replaceChildren();
     const source = editor.getCode();
     const wrapped = wrapSource(source, autowrapBox.checked);
-    if (wrapped.wrapped) {
-      status.textContent = "#ns(main …) で包んで実行します（診断の位置は元の入力に合わせて表示します）";
-    } else {
-      status.textContent = "";
-    }
+    // 実行中であることを示す（重いプログラムでも反応がないように見えないように）。
+    status.textContent = wrapped.wrapped
+      ? `${action}しています…（project { entry: … } を足しています。診断の位置は元の入力に合わせて表示します）`
+      : `${action}しています…`;
     return { wrapped, source };
   }
 
@@ -200,7 +219,7 @@ async function main(): Promise<void> {
           ? "（実行時の失敗）"
           : "";
     exitInfo.textContent = `終了コード: ${result.exitCode}${meaning}`;
-    showDiagnostics(mapDiagnostics(result.diagnostics, wrapped), source);
+    showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
   }
 
   async function withBusy<T>(job: () => Promise<T>): Promise<T | undefined> {
@@ -212,12 +231,15 @@ async function main(): Promise<void> {
       return undefined;
     } finally {
       setBusy(false);
+      // 打ち切り・異常終了で Worker を作り直すと、待っていた色付けも
+      // 失われるので、ここで付け直す。
+      scheduleHighlight(0);
     }
   }
 
   runButton.addEventListener("click", () => {
     void withBusy(async () => {
-      const { wrapped, source } = prepare();
+      const { wrapped, source } = prepare("実行");
       const args = argsBox.value.split(/\s+/).filter((a) => a.length > 0);
       const result = await client.run(wrapped.code, {
         stdin: stdinBox.value,
@@ -231,18 +253,18 @@ async function main(): Promise<void> {
 
   el<HTMLButtonElement>("check").addEventListener("click", () => {
     void withBusy(async () => {
-      const { wrapped, source } = prepare();
+      const { wrapped, source } = prepare("型検査");
       const result = await client.check(wrapped.code);
-      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped), source);
+      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
       status.textContent = "型検査が終わりました";
     });
   });
 
   el<HTMLButtonElement>("test").addEventListener("click", () => {
     void withBusy(async () => {
-      const { wrapped, source } = prepare();
+      const { wrapped, source } = prepare("テスト");
       const result = await client.test(wrapped.code);
-      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped), source);
+      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
       testsList.replaceChildren();
       // 全体の成否を先頭にまとめて出す。
       const failed = result.results.filter((r) => !r.pass).length;
@@ -271,6 +293,7 @@ async function main(): Promise<void> {
     client.stop();
     status.textContent = "停止しました（Worker を作り直しました）";
     setBusy(false);
+    scheduleHighlight(0);
   });
 
   el<HTMLButtonElement>("share").addEventListener("click", () => {
@@ -297,7 +320,27 @@ async function main(): Promise<void> {
 
   vimBox.addEventListener("change", () => {
     editor.setVimEnabled(vimBox.checked);
+    saveState(storage, { vim: vimBox.checked });
     editor.focus();
+  });
+  // 保存待ちのまま閉じたり再読み込みしたりしても、最後の入力を失わない。
+  window.addEventListener("pagehide", () => {
+    clearTimeout(saveTimer);
+    saveState(storage, { code: editor.getCode() });
+  });
+  autowrapBox.addEventListener("change", () => {
+    saveState(storage, { autowrap: autowrapBox.checked });
+  });
+  stdinBox.addEventListener("input", () => saveState(storage, { stdin: stdinBox.value }));
+  argsBox.addEventListener("input", () => saveState(storage, { args: argsBox.value }));
+
+  // 標準入力欄・引数欄にいるときも Ctrl-Enter / Cmd-Enter で実行する
+  // （エディタの中ではエディタ側のキー割り当てが受ける）。
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+    if (editor.view.dom.contains(e.target as Node)) return;
+    e.preventDefault();
+    runButton.click();
   });
 
   const examplesSelect = el<HTMLSelectElement>("examples");

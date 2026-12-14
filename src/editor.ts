@@ -1,6 +1,7 @@
-import { Compartment, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
-import { Decoration, EditorView } from "@codemirror/view";
+import { Decoration, EditorView, keymap } from "@codemirror/view";
+import { indentWithTab } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
 import { vim, Vim } from "@replit/codemirror-vim";
 import type { Diagnostic, Token, TokenKind } from "./rana/types";
@@ -11,11 +12,26 @@ let runRequestHandler: (() => void) | undefined;
 
 // vim の全体設定（モジュールの読み込み時に1回だけ）:
 // - 挿入モードで jj と打つと Esc（ノーマルモードへ戻る）
-// - :wq で実行する（この playground に保存先はないので、wq = 実行）
+// - :w / :wq で実行する（この playground に保存先はないので、w = 実行）
 Vim.map("jj", "<Esc>", "insert");
+Vim.defineEx("write", "w", () => {
+  runRequestHandler?.();
+});
 Vim.defineEx("wq", "wq", () => {
   runRequestHandler?.();
 });
+
+/** 実行のキー（Ctrl-Enter。Mac では Cmd-Enter も）。 */
+export function runKeymap(run: () => void) {
+  const handler = () => {
+    run();
+    return true;
+  };
+  return [
+    { key: "Ctrl-Enter", run: handler, preventDefault: true },
+    { key: "Mod-Enter", run: handler, preventDefault: true },
+  ];
+}
 
 export const TOKEN_CLASS: Record<TokenKind, string> = {
   comment: "tok-comment",
@@ -116,17 +132,19 @@ export function createEditor(
     doc: initialCode,
     parent,
     extensions: [
+      // Ctrl-Enter / Cmd-Enter で即時実行。basicSetup の Mod-Enter
+      // （空行の挿入）より先に受けて、実行だけにする。
+      Prec.highest(keymap.of(runKeymap(() => runRequestHandler?.()))),
       basicSetup,
+      // Tab はインデントにする。既定の CodeMirror は Tab を受けないため、
+      // 押すとフォーカスが次の入力欄（標準入力）へ抜けていた。
+      // （キーボードだけでエディタの外へ出るときは Esc の直後に Tab）
+      keymap.of([indentWithTab]),
       highlightField,
-      // Ctrl-Enter で即時実行。Esc でフォーカスがエディタの外に
-      // 落ちてしまったら戻す（vim 自身の Esc 処理は妨げない）。
+      // Esc でフォーカスがエディタの外に落ちてしまったら戻す
+      // （vim 自身の Esc 処理は妨げない）。
       EditorView.domEventHandlers({
         keydown(e, v) {
-          if (e.ctrlKey && e.key === "Enter") {
-            e.preventDefault();
-            runRequestHandler?.();
-            return true;
-          }
           if (e.key === "Escape") {
             setTimeout(() => {
               const ae = document.activeElement;
