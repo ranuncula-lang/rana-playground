@@ -1,14 +1,30 @@
 import { createEditor } from "./editor";
 import { DEFAULT_CODE, EXAMPLES } from "./examples";
-import { RanaClient, browserWorkerFactory } from "./rana/client";
+import {
+  RanaClient,
+  RanaCrashError,
+  RanaStoppedError,
+  RanaTimeoutError,
+  browserWorkerFactory,
+  type Timed,
+} from "./rana/client";
 import {
   isPositionless,
   type Diagnostic,
+  type CheckResult,
   type RanaConfig,
   type RunResult,
+  type TestResult,
 } from "./rana/types";
 import { encodeShareCode, readSharedCode } from "./share";
 import { defaultStorage, loadState, saveState } from "./storage";
+import {
+  describeTiming,
+  formatDuration,
+  pushHistory,
+  type TimingAction,
+  type TimingEntry,
+} from "./timing";
 import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
@@ -79,6 +95,8 @@ async function main(): Promise<void> {
   const status = el("status");
   const output = el("output");
   const exitInfo = el("exitinfo");
+  const timingLine = el("timing");
+  const timingTable = el<HTMLTableSectionElement>("timing-history");
   const diagnosticsList = el<HTMLUListElement>("diagnostics");
   const testsList = el<HTMLUListElement>("tests");
   const stdinBox = el<HTMLTextAreaElement>("stdin");
@@ -193,6 +211,7 @@ async function main(): Promise<void> {
   function prepare(action: string): { wrapped: WrappedSource; source: string } {
     output.replaceChildren();
     exitInfo.textContent = "";
+    timingLine.textContent = "";
     testsList.replaceChildren();
     const source = editor.getCode();
     const wrapped = wrapSource(source, autowrapBox.checked);
@@ -226,45 +245,101 @@ async function main(): Promise<void> {
     showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
   }
 
-  async function withBusy<T>(job: () => Promise<T>): Promise<T | undefined> {
+  // 実行時間の計測履歴（新しい順、ページを閉じるまで）
+  let timingHistory: TimingEntry[] = [];
+
+  function recordTiming(entry: TimingEntry): void {
+    timingHistory = pushHistory(timingHistory, entry);
+    timingLine.textContent = `${entry.action}: ${describeTiming(entry)}`;
+    timingTable.replaceChildren();
+    for (const h of timingHistory) {
+      const tr = document.createElement("tr");
+      const cells = [
+        new Date(h.at).toLocaleTimeString("ja-JP"),
+        h.action,
+        h.ranaMs === undefined ? "—" : formatDuration(h.ranaMs),
+        formatDuration(h.totalMs),
+        h.outcome,
+      ];
+      for (const text of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.append(td);
+      }
+      timingTable.append(tr);
+    }
+  }
+
+  function failureOutcome(e: unknown): string {
+    if (e instanceof RanaTimeoutError) return "打ち切り";
+    if (e instanceof RanaStoppedError) return "停止";
+    if (e instanceof RanaCrashError) return "異常終了";
+    return "エラー";
+  }
+
+  /**
+   * 実行・型検査・テストを1つ行い、かかった時間を記録する。
+   * job は Rana の呼び出し結果（時間つき）と、結果の要約を返す。
+   */
+  async function withBusy(
+    action: TimingAction,
+    job: () => Promise<{ timed: Timed<unknown>; outcome: string }>,
+  ): Promise<void> {
     setBusy(true);
+    const start = performance.now();
     try {
-      return await job();
+      const { timed, outcome } = await job();
+      recordTiming({
+        action,
+        ranaMs: timed.ranaMs,
+        totalMs: timed.totalMs,
+        outcome,
+        at: Date.now(),
+      });
+      status.textContent = `${action}が終わりました — ${describeTiming(timed)}`;
     } catch (e) {
+      recordTiming({
+        action,
+        ranaMs: undefined,
+        totalMs: performance.now() - start,
+        outcome: failureOutcome(e),
+        at: Date.now(),
+      });
       status.textContent = e instanceof Error ? e.message : String(e);
-      return undefined;
     } finally {
       setBusy(false);
     }
   }
 
   runButton.addEventListener("click", () => {
-    void withBusy(async () => {
+    void withBusy("実行", async () => {
       const { wrapped, source } = prepare("実行");
       const args = argsBox.value.split(/\s+/).filter((a) => a.length > 0);
-      const result = await client.run(wrapped.code, {
-        stdin: stdinBox.value,
-        args,
-        maxMemoryBytes: config.maxMemoryBytes,
-      });
-      showRunResult(result, wrapped, source);
-      status.textContent = "実行が終わりました";
+      const timed = await client.callTimed<RunResult>("run", [
+        wrapped.code,
+        { stdin: stdinBox.value, args, maxMemoryBytes: config.maxMemoryBytes },
+      ]);
+      showRunResult(timed.value, wrapped, source);
+      return { timed, outcome: `終了コード ${timed.value.exitCode}` };
     });
   });
 
   el<HTMLButtonElement>("check").addEventListener("click", () => {
-    void withBusy(async () => {
+    void withBusy("型検査", async () => {
       const { wrapped, source } = prepare("型検査");
-      const result = await client.check(wrapped.code);
+      const timed = await client.callTimed<CheckResult>("check", [wrapped.code]);
+      const result = timed.value;
       showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
-      status.textContent = "型検査が終わりました";
+      const errors = result.diagnostics.filter((d) => d.severity === "error").length;
+      return { timed, outcome: errors === 0 ? "エラーなし" : `エラー ${errors} 件` };
     });
   });
 
   el<HTMLButtonElement>("test").addEventListener("click", () => {
-    void withBusy(async () => {
+    void withBusy("テスト", async () => {
       const { wrapped, source } = prepare("テスト");
-      const result = await client.test(wrapped.code);
+      const timed = await client.callTimed<TestResult>("test", [wrapped.code]);
+      const result = timed.value;
       showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
       testsList.replaceChildren();
       // 全体の成否を先頭にまとめて出す。
@@ -286,7 +361,7 @@ async function main(): Promise<void> {
         li.textContent = `${r.pass ? "成功" : "失敗"}: ${r.name} — ${r.message}`;
         testsList.append(li);
       }
-      status.textContent = "テストが終わりました";
+      return { timed, outcome: allPassed ? "成功" : `失敗 ${failed} 件` };
     });
   });
 

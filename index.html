@@ -56,12 +56,20 @@
           <h3>出力</h3>
           <pre id="output" class="output"></pre>
           <p id="exitinfo" class="exitinfo"></p>
+          <p id="timing" class="exitinfo"></p>
         </div>
       </div>
       <h3>診断</h3>
       <ul id="diagnostics" class="diagnostics"></ul>
       <h3>テスト結果</h3>
       <ul id="tests" class="tests"></ul>
+      <h3>実行時間の履歴（直近10回）</h3>
+      <table class="timing-history">
+        <thead>
+          <tr><th>時刻</th><th>操作</th><th>処理時間</th><th>全体</th><th>結果</th></tr>
+        </thead>
+        <tbody id="timing-history"></tbody>
+      </table>
     </section>
 
     <footer>
