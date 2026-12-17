@@ -33,3 +33,51 @@ export function describeTiming(entry: Pick<TimingEntry, "ranaMs" | "totalMs">): 
 export function pushHistory(history: TimingEntry[], entry: TimingEntry): TimingEntry[] {
   return [entry, ...history].slice(0, HISTORY_LIMIT);
 }
+
+// ---- 処理時間の内訳 ----
+// Rana には関数ごとの計測の仕組みがないため、playground 側で呼び出しを
+// 分けて測り、差から段階ごとの時間を見積もる:
+// - 最小のプログラムの型検査 = どのプログラムでもかかる固定分（標準ライブラリの準備など）
+// - このコードの型検査 − 固定分 = このコードの検査
+// - 実行（またはテスト）− このコードの型検査 = 評価と出力（テストの実行）
+// 別々の呼び出しの差なので、数 ms の揺れは出る（負になれば 0 にする）。
+
+/** 内訳のために型検査を測り直す回数（中央値を使う）。 */
+export const BREAKDOWN_SAMPLES = 3;
+
+/** 本体がこれより速いときだけ、内訳のために本体も測り直す（ミリ秒）。 */
+export const RERUN_LIMIT_MS = 500;
+
+export function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** 固定分を測るための最小のプログラム。 */
+export const BASELINE_PROGRAM = "project { entry: Main.main, },\n\nmain: 1,\n";
+
+export interface BreakdownItem {
+  label: string;
+  ms: number;
+  /** 内訳の合計に対する割合（0〜1）。 */
+  ratio: number;
+}
+
+export function computeBreakdown(
+  action: TimingAction,
+  times: { totalMs: number; checkMs: number; baselineMs: number },
+): BreakdownItem[] {
+  const fixed = Math.min(times.baselineMs, times.checkMs);
+  const items: { label: string; ms: number }[] = [
+    { label: "固定分（標準ライブラリの準備など、どのプログラムでもかかる）", ms: fixed },
+    { label: "このコードの検査（構文・型）", ms: Math.max(0, times.checkMs - fixed) },
+  ];
+  if (action === "実行") {
+    items.push({ label: "評価と出力", ms: Math.max(0, times.totalMs - times.checkMs) });
+  } else if (action === "テスト") {
+    items.push({ label: "テストの実行", ms: Math.max(0, times.totalMs - times.checkMs) });
+  }
+  const sum = items.reduce((a, b) => a + b.ms, 0);
+  return items.map((i) => ({ ...i, ratio: sum > 0 ? i.ms / sum : 0 }));
+}

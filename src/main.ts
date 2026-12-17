@@ -19,6 +19,11 @@ import {
 import { encodeShareCode, readSharedCode } from "./share";
 import { defaultStorage, loadState, saveState } from "./storage";
 import {
+  BASELINE_PROGRAM,
+  BREAKDOWN_SAMPLES,
+  RERUN_LIMIT_MS,
+  computeBreakdown,
+  median,
   describeTiming,
   formatDuration,
   pushHistory,
@@ -96,6 +101,8 @@ async function main(): Promise<void> {
   const output = el("output");
   const exitInfo = el("exitinfo");
   const timingLine = el("timing");
+  const breakdownBox = el("breakdown");
+  const profileBox = el<HTMLInputElement>("profile");
   const timingTable = el<HTMLTableSectionElement>("timing-history");
   const diagnosticsList = el<HTMLUListElement>("diagnostics");
   const testsList = el<HTMLUListElement>("tests");
@@ -113,6 +120,7 @@ async function main(): Promise<void> {
   if (saved.args !== undefined) argsBox.value = saved.args;
   if (saved.vim !== undefined) vimBox.checked = saved.vim;
   if (saved.autowrap !== undefined) autowrapBox.checked = saved.autowrap;
+  if (saved.profile !== undefined) profileBox.checked = saved.profile;
 
   const shared = await readSharedCode(location.hash);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +220,7 @@ async function main(): Promise<void> {
     output.replaceChildren();
     exitInfo.textContent = "";
     timingLine.textContent = "";
+    breakdownBox.replaceChildren();
     testsList.replaceChildren();
     const source = editor.getCode();
     const wrapped = wrapSource(source, autowrapBox.checked);
@@ -278,17 +287,86 @@ async function main(): Promise<void> {
   }
 
   /**
+   * 内訳を測る: 最小のプログラムとこのコードを型検査し直し、
+   * 差から段階ごとの時間を見積もって表示する（timing.ts 参照）。
+   */
+  async function measureBreakdown(
+    action: TimingAction,
+    code: string,
+    timed: Timed<unknown>,
+    rerun: () => Promise<Timed<unknown>>,
+  ): Promise<void> {
+    if (timed.ranaMs === undefined) return;
+    status.textContent = "内訳を測っています…";
+    const ms = async (call: () => Promise<Timed<unknown>>): Promise<number> => {
+      const t = (await call()).ranaMs;
+      if (t === undefined) throw new Error("Rana が処理時間を返しませんでした");
+      return t;
+    };
+    const checkOf = (src: string) => () => client.callTimed<CheckResult>("check", [src]);
+    // ブラウザは wasm を使ううちに最適化するので、最初の数回は遅い（数倍になることもある）。
+    // 1回空回ししてから、固定分・このコードの検査・本体を同じ条件で交互に
+    // BREAKDOWN_SAMPLES 回ずつ測り、中央値を使う。
+    // 本体が重い（RERUN_LIMIT_MS 以上）ときは揺れが相対的に小さいので、測り直さない。
+    await ms(checkOf(BASELINE_PROGRAM));
+    const baseline: number[] = [];
+    const check: number[] = [];
+    const total: number[] = [];
+    const rerunTotal = action !== "型検査" && timed.ranaMs < RERUN_LIMIT_MS;
+    for (let i = 0; i < BREAKDOWN_SAMPLES; i++) {
+      baseline.push(await ms(checkOf(BASELINE_PROGRAM)));
+      check.push(await ms(checkOf(code)));
+      if (rerunTotal) total.push(await ms(rerun));
+    }
+    const checkMs = median(check);
+    const items = computeBreakdown(action, {
+      totalMs: action === "型検査" ? checkMs : rerunTotal ? median(total) : timed.ranaMs,
+      checkMs,
+      baselineMs: median(baseline),
+    });
+    const title = document.createElement("p");
+    title.className = "breakdown-title";
+    title.textContent =
+      `${action}の内訳（見積もり。最適化が済んだ状態で測り直した値なので、` +
+      `上の処理時間より短いことがあります）`;
+    breakdownBox.replaceChildren(title);
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "breakdown-row";
+      const label = document.createElement("span");
+      label.className = "breakdown-label";
+      label.textContent = item.label;
+      const bar = document.createElement("span");
+      bar.className = "breakdown-bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${(item.ratio * 100).toFixed(1)}%`;
+      bar.append(fill);
+      const value = document.createElement("span");
+      value.className = "breakdown-value";
+      value.textContent = `${formatDuration(item.ms)}（${Math.round(item.ratio * 100)}%）`;
+      row.append(label, bar, value);
+      breakdownBox.append(row);
+    }
+  }
+
+  /**
    * 実行・型検査・テストを1つ行い、かかった時間を記録する。
-   * job は Rana の呼び出し結果（時間つき）と、結果の要約を返す。
+   * job は Rana の呼び出し結果（時間つき）と、結果の要約と、渡したコードを返す。
    */
   async function withBusy(
     action: TimingAction,
-    job: () => Promise<{ timed: Timed<unknown>; outcome: string }>,
+    job: () => Promise<{
+      timed: Timed<unknown>;
+      outcome: string;
+      code: string;
+      /** 同じ呼び出しをもう一度行う（内訳の測り直し用。結果は表示しない）。 */
+      rerun: () => Promise<Timed<unknown>>;
+    }>,
   ): Promise<void> {
     setBusy(true);
     const start = performance.now();
     try {
-      const { timed, outcome } = await job();
+      const { timed, outcome, code, rerun } = await job();
       recordTiming({
         action,
         ranaMs: timed.ranaMs,
@@ -296,6 +374,7 @@ async function main(): Promise<void> {
         outcome,
         at: Date.now(),
       });
+      if (profileBox.checked) await measureBreakdown(action, code, timed, rerun);
       status.textContent = `${action}が終わりました — ${describeTiming(timed)}`;
     } catch (e) {
       recordTiming({
@@ -315,12 +394,18 @@ async function main(): Promise<void> {
     void withBusy("実行", async () => {
       const { wrapped, source } = prepare("実行");
       const args = argsBox.value.split(/\s+/).filter((a) => a.length > 0);
-      const timed = await client.callTimed<RunResult>("run", [
+      const runArgs = [
         wrapped.code,
         { stdin: stdinBox.value, args, maxMemoryBytes: config.maxMemoryBytes },
-      ]);
+      ];
+      const timed = await client.callTimed<RunResult>("run", runArgs);
       showRunResult(timed.value, wrapped, source);
-      return { timed, outcome: `終了コード ${timed.value.exitCode}` };
+      return {
+        timed,
+        outcome: `終了コード ${timed.value.exitCode}`,
+        code: wrapped.code,
+        rerun: () => client.callTimed<RunResult>("run", runArgs),
+      };
     });
   });
 
@@ -331,7 +416,12 @@ async function main(): Promise<void> {
       const result = timed.value;
       showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
       const errors = result.diagnostics.filter((d) => d.severity === "error").length;
-      return { timed, outcome: errors === 0 ? "エラーなし" : `エラー ${errors} 件` };
+      return {
+        timed,
+        outcome: errors === 0 ? "エラーなし" : `エラー ${errors} 件`,
+        code: wrapped.code,
+        rerun: () => client.callTimed<CheckResult>("check", [wrapped.code]),
+      };
     });
   });
 
@@ -361,7 +451,12 @@ async function main(): Promise<void> {
         li.textContent = `${r.pass ? "成功" : "失敗"}: ${r.name} — ${r.message}`;
         testsList.append(li);
       }
-      return { timed, outcome: allPassed ? "成功" : `失敗 ${failed} 件` };
+      return {
+        timed,
+        outcome: allPassed ? "成功" : `失敗 ${failed} 件`,
+        code: wrapped.code,
+        rerun: () => client.callTimed<TestResult>("test", [wrapped.code]),
+      };
     });
   });
 
@@ -402,6 +497,9 @@ async function main(): Promise<void> {
   window.addEventListener("pagehide", () => {
     clearTimeout(saveTimer);
     saveState(storage, { code: editor.getCode() });
+  });
+  profileBox.addEventListener("change", () => {
+    saveState(storage, { profile: profileBox.checked });
   });
   autowrapBox.addEventListener("change", () => {
     saveState(storage, { autowrap: autowrapBox.checked });

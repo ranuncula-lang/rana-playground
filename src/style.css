@@ -246,6 +246,49 @@ input[type="text"] {
   text-align: center;
 }
 
+/* 処理時間の内訳 */
+.profile-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: #444;
+  margin: 4px 0;
+}
+
+.breakdown-title {
+  font-size: 0.82rem;
+  color: #6b675e;
+  margin: 6px 0 4px;
+}
+
+.breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30% 9em;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  margin-bottom: 3px;
+}
+
+.breakdown-bar {
+  height: 10px;
+  background: #e1e7e7;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.breakdown-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--run-orange);
+}
+
+.breakdown-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* 実行時間の履歴 */
 .timing-history {
   width: 100%;

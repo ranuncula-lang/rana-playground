@@ -8,6 +8,8 @@ export interface SavedState {
   args?: string;
   vim?: boolean;
   autowrap?: boolean;
+  /** 処理時間の内訳も測るか。 */
+  profile?: boolean;
 }
 
 export const STORAGE_KEY = "rana-playground:v1";
@@ -41,6 +43,7 @@ export function loadState(storage: StorageLike | undefined): SavedState {
     if (typeof d.args === "string") state.args = d.args;
     if (typeof d.vim === "boolean") state.vim = d.vim;
     if (typeof d.autowrap === "boolean") state.autowrap = d.autowrap;
+    if (typeof d.profile === "boolean") state.profile = d.profile;
     return state;
   } catch {
     return {};
