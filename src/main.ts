@@ -1,13 +1,30 @@
 import { createEditor } from "./editor";
 import { DEFAULT_CODE, EXAMPLES } from "./examples";
-import { RanaClient, browserWorkerFactory } from "./rana/client";
+import {
+  RanaClient,
+  RanaCrashError,
+  RanaStoppedError,
+  RanaTimeoutError,
+  browserWorkerFactory,
+  type Timed,
+} from "./rana/client";
 import {
   isPositionless,
   type Diagnostic,
+  type CheckResult,
   type RanaConfig,
   type RunResult,
+  type TestResult,
 } from "./rana/types";
 import { encodeShareCode, readSharedCode } from "./share";
+import { defaultStorage, loadState, saveState } from "./storage";
+import {
+  describeTiming,
+  formatDuration,
+  pushHistory,
+  type TimingAction,
+  type TimingEntry,
+} from "./timing";
 import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
@@ -45,6 +62,10 @@ async function loadConfig(): Promise<RanaConfig> {
 async function main(): Promise<void> {
   const config = await loadConfig();
   const client = new RanaClient(config, browserWorkerFactory);
+  // 色付け（tokenize）専用の Worker。実行と同じ Worker だと、
+  // 重いプログラムの実行中（最大10秒）は色付けが順番待ちで止まり、
+  // その間に打った文字に色が付かなかった。
+  const highlighter = new RanaClient(config, browserWorkerFactory);
 
   // 版は設定ファイルではなく、読み込んだモジュールが返した値を表示する。
   // 設定ファイルと食い違う場合は警告を出す。
@@ -74,6 +95,8 @@ async function main(): Promise<void> {
   const status = el("status");
   const output = el("output");
   const exitInfo = el("exitinfo");
+  const timingLine = el("timing");
+  const timingTable = el<HTMLTableSectionElement>("timing-history");
   const diagnosticsList = el<HTMLUListElement>("diagnostics");
   const testsList = el<HTMLUListElement>("tests");
   const stdinBox = el<HTMLTextAreaElement>("stdin");
@@ -83,14 +106,27 @@ async function main(): Promise<void> {
   const runButton = el<HTMLButtonElement>("run");
   const stopButton = el<HTMLButtonElement>("stop");
 
+  // 書きかけのコードと設定を復元する。共有 URL で開いた場合はそちらを優先する。
+  const storage = defaultStorage();
+  const saved = loadState(storage);
+  if (saved.stdin !== undefined) stdinBox.value = saved.stdin;
+  if (saved.args !== undefined) argsBox.value = saved.args;
+  if (saved.vim !== undefined) vimBox.checked = saved.vim;
+  if (saved.autowrap !== undefined) autowrapBox.checked = saved.autowrap;
+
   const shared = await readSharedCode(location.hash);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
   const editor = createEditor(
     el("editor"),
-    shared ?? DEFAULT_CODE,
+    shared ?? saved.code ?? DEFAULT_CODE,
     () => {
-      clearTimeout(highlightTimer);
-      highlightTimer = setTimeout(() => void refreshHighlight(), 150);
+      scheduleHighlight();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => saveState(storage, { code: editor.getCode() }), 300);
+      // 共有 URL のコードを書き換えたら、URL の # を外す。
+      // 残したままだと、再読み込みで編集前の共有コードに戻ってしまう。
+      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
     },
     // :wq と Ctrl-Enter からの実行要求は、実行ボタンと同じ経路で受ける
     () => runButton.click(),
@@ -98,11 +134,27 @@ async function main(): Promise<void> {
   // vim はデフォルトで有効（チェックボックスの初期状態に合わせる）
   editor.setVimEnabled(vimBox.checked);
 
+  function scheduleHighlight(delay = 150): void {
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => void refreshHighlight(), delay);
+  }
+
   async function refreshHighlight(): Promise<void> {
+    // IME の変換中は装飾を変えない（変換が切れるのを防ぐ）。確定後にやり直す。
+    if (editor.isComposing()) {
+      scheduleHighlight();
+      return;
+    }
     const code = editor.getCode();
     try {
-      const tokens = await client.tokenize(code);
-      editor.applyTokens(tokens);
+      const tokens = await highlighter.tokenize(code);
+      if (editor.isComposing()) {
+        scheduleHighlight();
+        return;
+      }
+      // 待っている間に入力が進んでいたら古い結果なので捨てる
+      // （次の入力で予約された tokenize が新しい結果を付ける）。
+      editor.applyTokens(tokens, code);
     } catch {
       // 色付けの失敗は致命的でないので無視する
     }
@@ -111,17 +163,22 @@ async function main(): Promise<void> {
   function mapDiagnostics(
     diagnostics: Diagnostic[],
     wrapped: WrappedSource,
+    source: string,
   ): Diagnostic[] {
+    // 足した `,` などを指す位置は、元の入力の末尾に収める。
+    const max = source.length;
     return diagnostics.map((d) => ({
       ...d,
-      from: unwrapPosition(wrapped, d.from),
-      to: unwrapPosition(wrapped, d.to),
+      from: Math.min(unwrapPosition(wrapped, d.from), max),
+      to: Math.min(unwrapPosition(wrapped, d.to), max),
     }));
   }
 
-  function showDiagnostics(diagnostics: Diagnostic[]): void {
+  function showDiagnostics(diagnostics: Diagnostic[], source: string): void {
     diagnosticsList.replaceChildren();
-    editor.applyDiagnostics(diagnostics);
+    // 実行中に編集されていたら、位置がずれるので下線は引かない（一覧は出す）。
+    const current = editor.applyDiagnostics(diagnostics, source);
+    if (!current) editor.applyDiagnostics([], editor.getCode());
     if (diagnostics.length === 0) {
       const li = document.createElement("li");
       li.textContent = "診断はありません";
@@ -138,7 +195,7 @@ async function main(): Promise<void> {
         li.textContent = label;
       } else {
         li.textContent = `${label}（位置 ${d.from}）`;
-        li.addEventListener("click", () => editor.gotoPosition(d.from));
+        if (current) li.addEventListener("click", () => editor.gotoPosition(d.from));
       }
       diagnosticsList.append(li);
     }
@@ -151,20 +208,21 @@ async function main(): Promise<void> {
     stopButton.disabled = !busy;
   }
 
-  function prepare(): { wrapped: WrappedSource } {
+  function prepare(action: string): { wrapped: WrappedSource; source: string } {
     output.replaceChildren();
     exitInfo.textContent = "";
+    timingLine.textContent = "";
     testsList.replaceChildren();
-    const wrapped = wrapSource(editor.getCode(), autowrapBox.checked);
-    if (wrapped.wrapped) {
-      status.textContent = "#ns(main …) で包んで実行します（診断の位置は元の入力に合わせて表示します）";
-    } else {
-      status.textContent = "";
-    }
-    return { wrapped };
+    const source = editor.getCode();
+    const wrapped = wrapSource(source, autowrapBox.checked);
+    // 実行中であることを示す（重いプログラムでも反応がないように見えないように）。
+    status.textContent = wrapped.wrapped
+      ? `${action}しています…（project { entry: … } を足しています。診断の位置は元の入力に合わせて表示します）`
+      : `${action}しています…`;
+    return { wrapped, source };
   }
 
-  function showRunResult(result: RunResult, wrapped: WrappedSource): void {
+  function showRunResult(result: RunResult, wrapped: WrappedSource, source: string): void {
     for (const event of result.events) {
       const span = document.createElement("span");
       if (event.stream === "err") span.className = "err";
@@ -184,49 +242,105 @@ async function main(): Promise<void> {
           ? "（実行時の失敗）"
           : "";
     exitInfo.textContent = `終了コード: ${result.exitCode}${meaning}`;
-    showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
+    showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
   }
 
-  async function withBusy<T>(job: () => Promise<T>): Promise<T | undefined> {
+  // 実行時間の計測履歴（新しい順、ページを閉じるまで）
+  let timingHistory: TimingEntry[] = [];
+
+  function recordTiming(entry: TimingEntry): void {
+    timingHistory = pushHistory(timingHistory, entry);
+    timingLine.textContent = `${entry.action}: ${describeTiming(entry)}`;
+    timingTable.replaceChildren();
+    for (const h of timingHistory) {
+      const tr = document.createElement("tr");
+      const cells = [
+        new Date(h.at).toLocaleTimeString("ja-JP"),
+        h.action,
+        h.ranaMs === undefined ? "—" : formatDuration(h.ranaMs),
+        formatDuration(h.totalMs),
+        h.outcome,
+      ];
+      for (const text of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.append(td);
+      }
+      timingTable.append(tr);
+    }
+  }
+
+  function failureOutcome(e: unknown): string {
+    if (e instanceof RanaTimeoutError) return "打ち切り";
+    if (e instanceof RanaStoppedError) return "停止";
+    if (e instanceof RanaCrashError) return "異常終了";
+    return "エラー";
+  }
+
+  /**
+   * 実行・型検査・テストを1つ行い、かかった時間を記録する。
+   * job は Rana の呼び出し結果（時間つき）と、結果の要約を返す。
+   */
+  async function withBusy(
+    action: TimingAction,
+    job: () => Promise<{ timed: Timed<unknown>; outcome: string }>,
+  ): Promise<void> {
     setBusy(true);
+    const start = performance.now();
     try {
-      return await job();
+      const { timed, outcome } = await job();
+      recordTiming({
+        action,
+        ranaMs: timed.ranaMs,
+        totalMs: timed.totalMs,
+        outcome,
+        at: Date.now(),
+      });
+      status.textContent = `${action}が終わりました — ${describeTiming(timed)}`;
     } catch (e) {
+      recordTiming({
+        action,
+        ranaMs: undefined,
+        totalMs: performance.now() - start,
+        outcome: failureOutcome(e),
+        at: Date.now(),
+      });
       status.textContent = e instanceof Error ? e.message : String(e);
-      return undefined;
     } finally {
       setBusy(false);
     }
   }
 
   runButton.addEventListener("click", () => {
-    void withBusy(async () => {
-      const { wrapped } = prepare();
+    void withBusy("実行", async () => {
+      const { wrapped, source } = prepare("実行");
       const args = argsBox.value.split(/\s+/).filter((a) => a.length > 0);
-      const result = await client.run(wrapped.code, {
-        stdin: stdinBox.value,
-        args,
-        maxMemoryBytes: config.maxMemoryBytes,
-      });
-      showRunResult(result, wrapped);
-      status.textContent = "実行が終わりました";
+      const timed = await client.callTimed<RunResult>("run", [
+        wrapped.code,
+        { stdin: stdinBox.value, args, maxMemoryBytes: config.maxMemoryBytes },
+      ]);
+      showRunResult(timed.value, wrapped, source);
+      return { timed, outcome: `終了コード ${timed.value.exitCode}` };
     });
   });
 
   el<HTMLButtonElement>("check").addEventListener("click", () => {
-    void withBusy(async () => {
-      const { wrapped } = prepare();
-      const result = await client.check(wrapped.code);
-      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
-      status.textContent = "型検査が終わりました";
+    void withBusy("型検査", async () => {
+      const { wrapped, source } = prepare("型検査");
+      const timed = await client.callTimed<CheckResult>("check", [wrapped.code]);
+      const result = timed.value;
+      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
+      const errors = result.diagnostics.filter((d) => d.severity === "error").length;
+      return { timed, outcome: errors === 0 ? "エラーなし" : `エラー ${errors} 件` };
     });
   });
 
   el<HTMLButtonElement>("test").addEventListener("click", () => {
-    void withBusy(async () => {
-      const { wrapped } = prepare();
-      const result = await client.test(wrapped.code);
-      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped));
+    void withBusy("テスト", async () => {
+      const { wrapped, source } = prepare("テスト");
+      const timed = await client.callTimed<TestResult>("test", [wrapped.code]);
+      const result = timed.value;
+      showDiagnostics(mapDiagnostics(result.diagnostics, wrapped, source), source);
       testsList.replaceChildren();
       // 全体の成否を先頭にまとめて出す。
       const failed = result.results.filter((r) => !r.pass).length;
@@ -247,7 +361,7 @@ async function main(): Promise<void> {
         li.textContent = `${r.pass ? "成功" : "失敗"}: ${r.name} — ${r.message}`;
         testsList.append(li);
       }
-      status.textContent = "テストが終わりました";
+      return { timed, outcome: allPassed ? "成功" : `失敗 ${failed} 件` };
     });
   });
 
@@ -271,7 +385,38 @@ async function main(): Promise<void> {
     })();
   });
 
-  vimBox.addEventListener("change", () => editor.setVimEnabled(vimBox.checked));
+  // ツールバーのボタンはマウスで押してもフォーカスをエディタから奪わない。
+  // 以前は押したボタンにフォーカスが移り、実行中はそのボタンが無効化されるため
+  // フォーカスが body に落ちて、続けて打ったキーがどこにも入らなかった。
+  // （Tab キーでボタンへ移ってからの操作はこれまでどおりできる）
+  for (const button of document.querySelectorAll<HTMLButtonElement>(".toolbar button")) {
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+  }
+
+  vimBox.addEventListener("change", () => {
+    editor.setVimEnabled(vimBox.checked);
+    saveState(storage, { vim: vimBox.checked });
+    editor.focus();
+  });
+  // 保存待ちのまま閉じたり再読み込みしたりしても、最後の入力を失わない。
+  window.addEventListener("pagehide", () => {
+    clearTimeout(saveTimer);
+    saveState(storage, { code: editor.getCode() });
+  });
+  autowrapBox.addEventListener("change", () => {
+    saveState(storage, { autowrap: autowrapBox.checked });
+  });
+  stdinBox.addEventListener("input", () => saveState(storage, { stdin: stdinBox.value }));
+  argsBox.addEventListener("input", () => saveState(storage, { args: argsBox.value }));
+
+  // 標準入力欄・引数欄にいるときも Ctrl-Enter / Cmd-Enter で実行する
+  // （エディタの中ではエディタ側のキー割り当てが受ける）。
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+    if (editor.view.dom.contains(e.target as Node)) return;
+    e.preventDefault();
+    runButton.click();
+  });
 
   const examplesSelect = el<HTMLSelectElement>("examples");
   for (const example of EXAMPLES) {
@@ -287,6 +432,7 @@ async function main(): Promise<void> {
     status.textContent = `例「${example.title}」を読み込みました`;
     examplesSelect.value = "";
     void refreshHighlight();
+    editor.focus();
   });
 
   void refreshHighlight();

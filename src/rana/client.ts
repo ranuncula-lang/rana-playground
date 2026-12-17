@@ -47,6 +47,15 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** 呼び出しの結果と、かかった時間。 */
+export interface Timed<T> {
+  value: T;
+  /** Worker の中で Rana の処理にかかった時間（ミリ秒）。Worker が返さなければ undefined。 */
+  ranaMs: number | undefined;
+  /** 呼び出してから結果を受け取るまでの全体の時間（ミリ秒。読み込み待ちと通信を含む）。 */
+  totalMs: number;
+}
+
 /** 読み込んだ Rana モジュールが返した版。画面表示はこちらを使う。 */
 export interface ModuleInfo {
   version: string;
@@ -104,6 +113,7 @@ export class RanaClient {
       ok?: boolean;
       result?: unknown;
       message?: string;
+      elapsedMs?: number;
       version?: string;
       languageVersion?: string;
     };
@@ -123,7 +133,9 @@ export class RanaClient {
       if (!pending) return;
       this.pending.delete(msg.id);
       clearTimeout(pending.timer);
-      if (msg.ok) pending.resolve(msg.result as never);
+      if (msg.ok) {
+        pending.resolve({ result: msg.result, elapsedMs: msg.elapsedMs } as never);
+      }
       else pending.reject(new Error(msg.message ?? "Rana でエラーが起きました"));
     }
   }
@@ -153,9 +165,19 @@ export class RanaClient {
     args: unknown[],
     timeoutMs: number = this.timeoutMs,
   ): Promise<T> {
+    return (await this.callTimed<T>(method, args, timeoutMs)).value;
+  }
+
+  /** call と同じだが、かかった時間も返す（実行時間の計測用）。 */
+  async callTimed<T>(
+    method: keyof RanaApi,
+    args: unknown[],
+    timeoutMs: number = this.timeoutMs,
+  ): Promise<Timed<T>> {
+    const start = performance.now();
     await this.readyPromise;
     const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
+    const raw = await new Promise<{ result: T; elapsedMs?: number }>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.restart(new RanaTimeoutError(timeoutMs));
       }, timeoutMs);
@@ -166,6 +188,11 @@ export class RanaClient {
       });
       this.worker.postMessage({ type: "call", id, method, args });
     });
+    return {
+      value: raw.result,
+      ranaMs: typeof raw.elapsedMs === "number" ? raw.elapsedMs : undefined,
+      totalMs: performance.now() - start,
+    };
   }
 
   run(...args: Parameters<RanaApi["run"]>): Promise<Awaited<ReturnType<RanaApi["run"]>>> {

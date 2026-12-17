@@ -1,6 +1,7 @@
-import { Compartment, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
-import { Decoration, EditorView } from "@codemirror/view";
+import { Decoration, EditorView, keymap } from "@codemirror/view";
+import { indentWithTab } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
 import { vim, Vim } from "@replit/codemirror-vim";
 import type { Diagnostic, Token, TokenKind } from "./rana/types";
@@ -11,11 +12,26 @@ let runRequestHandler: (() => void) | undefined;
 
 // vim の全体設定（モジュールの読み込み時に1回だけ）:
 // - 挿入モードで jj と打つと Esc（ノーマルモードへ戻る）
-// - :wq で実行する（この playground に保存先はないので、wq = 実行）
+// - :w / :wq で実行する（この playground に保存先はないので、w = 実行）
 Vim.map("jj", "<Esc>", "insert");
+Vim.defineEx("write", "w", () => {
+  runRequestHandler?.();
+});
 Vim.defineEx("wq", "wq", () => {
   runRequestHandler?.();
 });
+
+/** 実行のキー（Ctrl-Enter。Mac では Cmd-Enter も）。 */
+export function runKeymap(run: () => void) {
+  const handler = () => {
+    run();
+    return true;
+  };
+  return [
+    { key: "Ctrl-Enter", run: handler, preventDefault: true },
+    { key: "Mod-Enter", run: handler, preventDefault: true },
+  ];
+}
 
 export const TOKEN_CLASS: Record<TokenKind, string> = {
   comment: "tok-comment",
@@ -59,38 +75,35 @@ export function buildDecorations(tokens: Token[], diagnostics: Diagnostic[]): De
 }
 
 interface HighlightState {
-  tokens: Token[];
-  diagnostics: Diagnostic[];
-  decorations: DecorationSet;
+  tokens: DecorationSet;
+  diagnostics: DecorationSet;
 }
 
 const highlightField = StateField.define<HighlightState>({
   create() {
-    return { tokens: [], diagnostics: [], decorations: Decoration.none };
+    return { tokens: Decoration.none, diagnostics: Decoration.none };
   },
   update(value, tr) {
     let { tokens, diagnostics } = value;
-    let changed = false;
-    for (const e of tr.effects) {
-      if (e.is(setTokens)) {
-        tokens = e.value;
-        changed = true;
-      }
-      if (e.is(setDiagnostics)) {
-        diagnostics = e.value;
-        changed = true;
-      }
-    }
-    if (changed) {
-      return { tokens, diagnostics, decorations: buildDecorations(tokens, diagnostics) };
-    }
+    // 入力があったら、既存の装飾は捨てずに変更に合わせてずらす。
+    // 以前は入力のたびに全部捨てて、次の tokenize 結果で全部付け直していたため、
+    // 1文字ごとに文書全体の DOM が2回描き直され、IME の変換が切れたり
+    // カーソル・フォーカスが不安定になったりしていた。
     if (tr.docChanged) {
-      // 位置がずれるので、次の tokenize 結果が来るまで装飾を落とす
-      return { tokens, diagnostics, decorations: Decoration.none };
+      tokens = tokens.map(tr.changes);
+      diagnostics = diagnostics.map(tr.changes);
     }
-    return value;
+    for (const e of tr.effects) {
+      if (e.is(setTokens)) tokens = buildDecorations(e.value, []);
+      if (e.is(setDiagnostics)) diagnostics = buildDecorations([], e.value);
+    }
+    if (tokens === value.tokens && diagnostics === value.diagnostics) return value;
+    return { tokens, diagnostics };
   },
-  provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
+  provide: (f) => [
+    EditorView.decorations.from(f, (v) => v.tokens),
+    EditorView.decorations.from(f, (v) => v.diagnostics),
+  ],
 });
 
 export interface EditorHandle {
@@ -98,8 +111,12 @@ export interface EditorHandle {
   getCode(): string;
   setCode(code: string): void;
   setVimEnabled(enabled: boolean): void;
-  applyTokens(tokens: Token[]): void;
-  applyDiagnostics(diagnostics: Diagnostic[]): void;
+  /** forCode が今の文書と違えば（結果が古ければ）何もせず false を返す。 */
+  applyTokens(tokens: Token[], forCode: string): boolean;
+  applyDiagnostics(diagnostics: Diagnostic[], forCode: string): boolean;
+  /** IME で変換中か（変換中に装飾を変えると変換が切れることがある）。 */
+  isComposing(): boolean;
+  focus(): void;
   gotoPosition(pos: number): void;
 }
 
@@ -115,17 +132,19 @@ export function createEditor(
     doc: initialCode,
     parent,
     extensions: [
+      // Ctrl-Enter / Cmd-Enter で即時実行。basicSetup の Mod-Enter
+      // （空行の挿入）より先に受けて、実行だけにする。
+      Prec.highest(keymap.of(runKeymap(() => runRequestHandler?.()))),
       basicSetup,
+      // Tab はインデントにする。既定の CodeMirror は Tab を受けないため、
+      // 押すとフォーカスが次の入力欄（標準入力）へ抜けていた。
+      // （キーボードだけでエディタの外へ出るときは Esc の直後に Tab）
+      keymap.of([indentWithTab]),
       highlightField,
-      // Ctrl-Enter で即時実行。Esc でフォーカスがエディタの外に
-      // 落ちてしまったら戻す（vim 自身の Esc 処理は妨げない）。
+      // Esc でフォーカスがエディタの外に落ちてしまったら戻す
+      // （vim 自身の Esc 処理は妨げない）。
       EditorView.domEventHandlers({
         keydown(e, v) {
-          if (e.ctrlKey && e.key === "Enter") {
-            e.preventDefault();
-            runRequestHandler?.();
-            return true;
-          }
           if (e.key === "Escape") {
             setTimeout(() => {
               const ae = document.activeElement;
@@ -156,12 +175,18 @@ export function createEditor(
         effects: vimCompartment.reconfigure(enabled ? vim() : []),
       });
     },
-    applyTokens(tokens: Token[]) {
+    applyTokens(tokens: Token[], forCode: string) {
+      if (view.state.doc.toString() !== forCode) return false;
       view.dispatch({ effects: setTokens.of(tokens) });
+      return true;
     },
-    applyDiagnostics(diagnostics: Diagnostic[]) {
+    applyDiagnostics(diagnostics: Diagnostic[], forCode: string) {
+      if (view.state.doc.toString() !== forCode) return false;
       view.dispatch({ effects: setDiagnostics.of(diagnostics) });
+      return true;
     },
+    isComposing: () => view.composing || view.compositionStarted,
+    focus: () => view.focus(),
     gotoPosition(pos: number) {
       const clamped = Math.max(0, Math.min(pos, view.state.doc.length));
       view.dispatch({ selection: { anchor: clamped } });

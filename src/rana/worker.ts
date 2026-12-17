@@ -75,8 +75,11 @@ ctx.onmessage = async (ev: MessageEvent) => {
     }
     try {
       const fn = api[msg.method] as (...args: unknown[]) => unknown;
+      // Rana の処理そのものにかかった時間（通信や順番待ちを含まない）。
+      const start = performance.now();
       const result = await fn(...msg.args);
-      ctx.postMessage({ type: "result", id: msg.id, ok: true, result });
+      const elapsedMs = performance.now() - start;
+      ctx.postMessage({ type: "result", id: msg.id, ok: true, result, elapsedMs });
     } catch (e) {
       ctx.postMessage({
         type: "result",

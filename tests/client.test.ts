@@ -155,3 +155,13 @@ describe("Worker クライアント（打ち切りと停止）", () => {
     await expect(client.check("x")).resolves.toEqual({ method: "check" });
   });
 });
+
+describe("実行時間の計測", () => {
+  it("callTimed は値と全体の時間を返す（Worker が時間を返さなければ ranaMs は undefined）", async () => {
+    const client = new RanaClient(config, () => new FakeWorker(false));
+    const timed = await client.callTimed<{ method: string }>("check", ["x"]);
+    expect(timed.value).toEqual({ method: "check" });
+    expect(timed.ranaMs).toBeUndefined();
+    expect(timed.totalMs).toBeGreaterThanOrEqual(0);
+  });
+});
