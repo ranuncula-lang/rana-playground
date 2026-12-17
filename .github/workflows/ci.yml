@@ -1,0 +1,56 @@
+# CI と自動マージ。
+# - main への PR と main への push で、型検査・テスト・ビルドを回す。
+# - CI が通った main への PR は、自動でマージする。
+#   対象はこのリポジトリ内のブランチからの PR（フォークからの PR と下書きは除く）。
+#   main には保護ルールがないので、承認（レビュー）なしでマージできる。
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+# 同じ PR に続けて push したら、古い実行は止める
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # Rana の成果物（GitHub リリース）は取得せず、画面側だけビルドできるか確かめる。
+      # （npm run build は先に fetch-rana を走らせるので、vite を直接呼ぶ）
+      - run: npx vite build
+
+  automerge:
+    needs: test
+    if: >-
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: マージする
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # --match-head-commit: テストしたコミットから PR が進んでいたらマージしない
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$HEAD_SHA"
