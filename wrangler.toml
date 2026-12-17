@@ -9,3 +9,8 @@ directory = "./dist"
 [[routes]]
 pattern = "rana.rei78.cc"
 custom_domain = true
+
+# ブランチ（main 以外）のビルドは Workers Builds が `npx wrangler preview` で
+# プレビューとして配置する。このコマンドは previews の設定が要る（空でよい）。
+# アセットや互換性の設定は上の階層のものがそのまま使われる。
+[previews]
