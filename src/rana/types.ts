@@ -97,6 +97,11 @@ export interface RanaModule extends RanaApi {
 }
 
 export interface RanaConfig {
+  /**
+   * リリースを取得する GitHub のリポジトリ（scripts/fetch-rana.mjs だけが使う）。
+   * 省略時は ranuncula-lang/Ranuncula。
+   */
+  ranaRepo?: string;
   /** "mock" の間は同梱のモック Rana を使う。"wasm" で wasmUrl から読み込む。 */
   mode: "mock" | "wasm";
   ranaVersion: string;

@@ -71,7 +71,7 @@ npm install        # .npmrc で legacy-peer-deps を有効にしている
 npm run dev        # 開発サーバ（起動前に Rana の成果物を取得する）
 npm test           # 自動テスト（vitest、モックで回す）
 npm run build      # dist/ に静的ファイルを出力（前に Rana の成果物を取得）
-npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22 以降）
+npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22 以降。0.12 の Scala 版は Node 24 以降）
 ```
 
 `npm run build` と `npm run dev` の前には `scripts/fetch-rana.mjs` が
@@ -82,7 +82,12 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 GitHub の API は使わず、リリースの成果物を URL で直接取得します
 （API は認証なしだと 1 時間に 60 回までで、IP を共有するビルド環境では
 制限に当たることがあるため）。本体の `code-*.wasm` の名前は `rana_web.js` の
-中から読み取ります。通信の一時的な失敗は 3 回まで試し直します。
+中から読み取ります（OCaml 版の `"code-<ハッシュ>"` と Scala 版の
+`./code-<ハッシュ>.wasm` のどちらの書き方も読めます）。通信の一時的な失敗は
+3 回まで試し直します。`regex.wasm` は OCaml 版の正規表現の拡張で、Scala 版
+（0.12〜）は正規表現を内蔵しているため、リリースに無ければ取得しません。
+リリースのリポジトリは設定の `ranaRepo` で変えられます（省略時は
+`ranuncula-lang/Ranuncula`。Scala 版は `ranuncula-lang/Rana-Scala`）。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
