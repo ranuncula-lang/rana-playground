@@ -4,6 +4,8 @@
 // 取得する版は public/rana-config.json の ranaVersion が唯一の指定場所。
 // リリースは ranuncula-lang/Ranuncula のタグ v<ranaVersion>、成果物は
 // rana.js / rana_web.js / code-*.wasm / regex.wasm の4つで、同じフォルダに置く。
+// （0.12.0 から実装は Scala 版になるが、ファイル名は同じ。本体の wasm の名前が
+// rana_web.js に書かれていなくなったら、ここを合わせる必要がある）
 // mode が "mock" のときは何もしない。
 
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
@@ -34,26 +36,46 @@ if (
 }
 
 const tag = `v${version}`;
-const api = `https://api.github.com/repos/ranuncula-lang/Ranuncula/releases/tags/${tag}`;
-console.log(`fetch-rana: ${api} を確認しています`);
-const relRes = await fetch(api, {
-  headers: { "User-Agent": "rana-playground-build" },
-});
-if (!relRes.ok) {
-  throw new Error(`リリース ${tag} が取得できません (${relRes.status})`);
+// GitHub の API（api.github.com）は使わず、リリースの成果物を URL で直接取得する。
+// API は認証なしだと 1 時間に 60 回までで、ビルド環境（Cloudflare など）は
+// IP を共有しているため、この制限に当たってビルドが落ちることがある。
+const base = `https://github.com/ranuncula-lang/Ranuncula/releases/download/${tag}/`;
+
+/** 取得する。通信の一時的な失敗に備えて、間を空けて 3 回まで試す。 */
+async function download(name) {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(base + name, {
+        headers: { "User-Agent": "rana-playground-build" },
+      });
+      if (res.ok) return new Uint8Array(await res.arrayBuffer());
+      lastError = new Error(`${name} が取得できません (${res.status})`);
+      // 404 は版の指定違いなので、やり直しても変わらない
+      if (res.status === 404) break;
+    } catch (e) {
+      lastError = e;
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 2000));
+  }
+  throw new Error(`リリース ${tag}: ${lastError instanceof Error ? lastError.message : lastError}`);
 }
-const rel = await relRes.json();
-const wanted = (name) =>
-  name === "rana.js" ||
-  name === "rana_web.js" ||
-  name === "regex.wasm" ||
-  /^code-.+\.wasm$/.test(name);
-const assets = rel.assets.filter((a) => wanted(a.name));
-if (assets.length !== 4) {
+
+console.log(`fetch-rana: ${base} から取得します`);
+const files = new Map();
+for (const name of ["rana.js", "rana_web.js", "regex.wasm"]) {
+  files.set(name, await download(name));
+}
+// 本体の wasm は code-<ハッシュ>.wasm という名前で、その名前は rana_web.js の中に書かれている。
+const webJs = new TextDecoder().decode(files.get("rana_web.js"));
+const codeNames = [...new Set(webJs.match(/code-[0-9a-f]+(?=")/g) ?? [])];
+if (codeNames.length !== 1) {
   throw new Error(
-    `リリース ${tag} の成果物が4つ揃いません: ${assets.map((a) => a.name).join(", ")}`,
+    `rana_web.js から本体の wasm の名前（code-*.wasm）を1つに決められません: ${codeNames.join(", ") || "見つかりません"}`,
   );
 }
+const codeName = `${codeNames[0]}.wasm`;
+files.set(codeName, await download(codeName));
 
 await mkdir(outDir, { recursive: true });
 // 古い code-*.wasm が残ると、どの版の本体か分からなくなるので消す。
@@ -62,16 +84,9 @@ for (const name of await readdir(outDir)) {
   if (/^code-.+\.wasm$/.test(name)) await rm(path.join(outDir, name));
 }
 
-for (const asset of assets) {
-  const res = await fetch(asset.browser_download_url, {
-    headers: { "User-Agent": "rana-playground-build" },
-  });
-  if (!res.ok) {
-    throw new Error(`${asset.name} が取得できません (${res.status})`);
-  }
-  const buf = new Uint8Array(await res.arrayBuffer());
-  await writeFile(path.join(outDir, asset.name), buf);
-  console.log(`fetch-rana: ${asset.name} (${buf.length} bytes)`);
+for (const [name, buf] of files) {
+  await writeFile(path.join(outDir, name), buf);
+  console.log(`fetch-rana: ${name} (${buf.length} bytes)`);
 }
 await writeFile(marker, version + "\n");
 console.log(`fetch-rana: Rana ${version} を public/rana/ に置きました`);

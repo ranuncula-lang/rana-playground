@@ -79,6 +79,10 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 （ranuncula-lang/Ranuncula のタグ `v<版>`）から成果物4つ
 （`rana.js` / `rana_web.js` / `code-*.wasm` / `regex.wasm`）を取得して
 `public/rana/` に置きます。取得済みなら何もしません。
+GitHub の API は使わず、リリースの成果物を URL で直接取得します
+（API は認証なしだと 1 時間に 60 回までで、IP を共有するビルド環境では
+制限に当たることがあるため）。本体の `code-*.wasm` の名前は `rana_web.js` の
+中から読み取ります。通信の一時的な失敗は 3 回まで試し直します。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
