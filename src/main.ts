@@ -17,6 +17,7 @@ import {
   type TestResult,
 } from "./rana/types";
 import { encodeShareCode, readSharedCode } from "./share";
+import { missingFeatures, unsupportedNotice } from "./browser-support";
 import { defaultStorage, loadState, saveState } from "./storage";
 import {
   BASELINE_PROGRAM,
@@ -34,8 +35,8 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "wasm",
-  ranaVersion: "0.8.1",
-  languageVersion: "Ranuncula 0.8 Beta",
+  ranaVersion: "0.11.1",
+  languageVersion: "Ranuncula 0.11 Beta",
   wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,
@@ -72,6 +73,9 @@ async function main(): Promise<void> {
   // その間に打った文字に色が付かなかった。
   const highlighter = new RanaClient(config, browserWorkerFactory);
 
+  // ブラウザが Rana の動作に要る機能に対応していないと分かったら true。
+  let unsupportedBrowser = false;
+
   // 版は設定ファイルではなく、読み込んだモジュールが返した値を表示する。
   // 設定ファイルと食い違う場合は警告を出す。
   void client
@@ -92,9 +96,28 @@ async function main(): Promise<void> {
           `モジュールの版（Rana ${info.version} / 言語 ${info.languageVersion}）が食い違っています`;
       }
     })
-    .catch((e: unknown) => {
+    .catch(async (e: unknown) => {
       const warning = el("version-warning");
       warning.hidden = false;
+      // 読み込めなかった原因が、ブラウザの WebAssembly の機能不足かを調べる。
+      const missing = config.mode === "wasm" ? await missingFeatures() : [];
+      if (missing.length > 0) {
+        unsupportedBrowser = true;
+        setBusy(false); // 実行・型検査・テストのボタンを無効にする
+        const notice = unsupportedNotice(missing);
+        warning.classList.add("unsupported-browser");
+        warning.setAttribute("role", "alert");
+        const title = document.createElement("strong");
+        title.textContent = notice.title;
+        warning.replaceChildren(title);
+        for (const line of notice.lines) {
+          const span = document.createElement("span");
+          span.textContent = line;
+          warning.append(document.createElement("br"), span);
+        }
+        el("versions").textContent = "Rana: 読み込めませんでした";
+        return;
+      }
       warning.textContent = `警告: Rana を読み込めませんでした（${e instanceof Error ? e.message : String(e)}）`;
     });
   const status = el("status");
@@ -210,9 +233,11 @@ async function main(): Promise<void> {
   }
 
   function setBusy(busy: boolean): void {
-    runButton.disabled = busy;
-    el<HTMLButtonElement>("check").disabled = busy;
-    el<HTMLButtonElement>("test").disabled = busy;
+    // 対応していないブラウザでは、実行・型検査・テストは押せないままにする
+    const off = busy || unsupportedBrowser;
+    runButton.disabled = off;
+    el<HTMLButtonElement>("check").disabled = off;
+    el<HTMLButtonElement>("test").disabled = off;
     stopButton.disabled = !busy;
   }
 

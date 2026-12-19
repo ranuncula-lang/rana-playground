@@ -80,8 +80,8 @@ function commonDiagnostics(source: string): Diagnostic[] {
 }
 
 export const mockRana: RanaModule = {
-  version: "mock-0.8.1",
-  languageVersion: "Ranuncula 0.8 Beta",
+  version: "mock-0.11.1",
+  languageVersion: "Ranuncula 0.11 Beta",
 
   tokenize(source) {
     return tokenize(source);
@@ -119,7 +119,7 @@ export const mockRana: RanaModule = {
     if (source.includes("Io.read-line")) {
       const name = (options.stdin.split(/\r?\n/)[0] ?? "").trim() || "world";
       events.push({ stream: "out", text: `hello, ${name}\n` });
-    } else if (source.includes("Io.seed")) {
+    } else if (source.includes("Random.")) {
       // 乱数の例用: 種が固定なら決まった目を返す
       events.push({ stream: "out", text: "4\n" });
     } else if (source.includes("Regex.matches?")) {

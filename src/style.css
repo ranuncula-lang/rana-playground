@@ -49,6 +49,20 @@ body {
   margin: 4px 2px;
 }
 
+/* 対応していないブラウザの案内（Rana を読み込めず、WebAssembly の機能が足りないとき） */
+.version-warning.unsupported-browser {
+  background: #fbe9e7;
+  border: 1px solid #e0a49a;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-weight: normal;
+  line-height: 1.6;
+}
+
+.version-warning.unsupported-browser strong {
+  font-size: 0.95rem;
+}
+
 /* ツールバー */
 .toolbar {
   display: flex;

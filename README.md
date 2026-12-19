@@ -4,7 +4,7 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は **本物の wasm 版 Rana 0.8.1**（言語 Ranuncula 0.8 Beta）で動いています。
+現在は **本物の wasm 版 Rana 0.11.1**（言語 Ranuncula 0.11 Beta）で動いています。
 Rana の成果物はビルド時に GitHub リリースから取得して同梱します
 （実行時に GitHub からは読みません）。試験用のモック Rana
 （JavaScript 製）も残してあり、設定で切り替えられます。
@@ -22,7 +22,7 @@ Rana の成果物はビルド時に GitHub リリースから取得して同梱�
   編集すると URL の `#` は外れる）
 - 例の一覧（入出力（do と Io）、階乗、パターン、|> と List、テキスト処理、
   Map、Set、文字列の埋め込み、数、正規表現、乱数、パス）。
-  `src/examples.ts`、言語仕様（Ranuncula 0.1）の書き方の慣習に従う）
+  `src/examples.ts`、言語仕様（Ranuncula 0.11）の書き方の慣習に従う）
 - 終了コードの意味の表示（2 は「検査のエラー」、3 は「実行時の失敗」。
   仕様 0.21〜）。テスト結果には全体の成功／失敗のまとめも出す
 - 画面の見た目は Rust Playground に寄せた（ベージュの背景、オレンジの
@@ -86,8 +86,8 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 モックは `src/rana/mock.ts`。`tokenize` だけは言語仕様の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.8.1`）と `languageVersion`
-（`Ranuncula 0.8 Beta`）を返します。モックで動かす場合は設定ファイルの
+モックも本物と同じく `version`（`mock-0.11.1`）と `languageVersion`
+（`Ranuncula 0.11 Beta`）を返します。モックで動かす場合は設定ファイルの
 `mode` を `"mock"` にしてください（版はモックのものが表示され、
 本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
 モック動作の確認として想定どおりです）。
@@ -116,8 +116,8 @@ error の診断を出します。
 ```json
 {
   "mode": "wasm",
-  "ranaVersion": "0.8.1",
-  "languageVersion": "Ranuncula 0.8 Beta",
+  "ranaVersion": "0.11.1",
+  "languageVersion": "Ranuncula 0.11 Beta",
   "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -242,6 +242,19 @@ Rana 0.8.1 で確かめた数値（Node）:
   （この単独ソースの扱いは 0.2 で変わり、entry の宣言が要るように
   なった。下の 0.2.0 の節を見てください。）
 
+0.11.1 での変更（0.8 から 0.9〜0.11 をまとめて対応）:
+
+- 標準ライブラリの見直し（A68）で、例が使っていた名前のうち
+  `List.filter`、`List.length`、`Set.to-list`、`Set.size` が消えた。
+  共通の名前 `filter`、`length`、`to-list` に直した（`Set.size` も `length`）。
+  消えた名前や改名の一覧は Rana のリポジトリの `docs/reference.typ` の
+  「0.11 の変更」の章にある（`Set.size` はその一覧に載っていないが、
+  Rana は E0562 で `length` を使うよう案内する）。
+- 乱数が効果 `Random` になり、`Io.seed` は消えた。乱数の例は
+  `Eff.run (Random.with-seed (Random.seed-of 42) (Random.int 1 6))` の形にした
+  （同じ種なら、どの処理系でも同じ目が出る）。
+- `npm run verify-rana` はすべて ok。
+
 0.8.1 での変更（0.2 から 0.3〜0.8 をまとめて対応）:
 
 - ブロックの中のものは、最後のものも含めて `,` で終える（A48）。
@@ -283,6 +296,22 @@ Rana 0.8.1 で確かめた数値（Node）:
   `v<版>` の形に戻った。`scripts/fetch-rana.mjs` も合わせた。
 - 言語の意味は Draft 0.28 と同じ（0.28 の変更は `,` の意味の
   書き分けのみで、動作は変わらない）。例は全部そのまま動く。
+
+## 対応ブラウザ
+
+Rana 0.12.0 から実装が Scala 版に替わり、ブラウザに WebAssembly の
+WasmGC、tail calls、exnref、js-string builtins が要る
+（Chrome 137、Firefox 134、Safari 26.2 以降）。ブラウザ版のファイル名と
+4つの関数の取り決めは変わらない。
+
+Rana を読み込めなかったときは、この4つの機能に対応しているかを
+`wasm-feature-detect` で調べ（`src/browser-support.ts`）、足りない機能が
+あれば画面の上に「このブラウザでは Rana を動かせません」という案内
+（足りない機能と、動くブラウザの版）を出し、実行・型検査・テストの
+ボタンを押せなくする。コードの編集と共有はそのままできる。
+機能がそろっているのに読み込めなかったときは、これまでどおり
+「Rana を読み込めませんでした」と原因を出す。読み込めたときは調べない
+（0.11 までは古いブラウザでも動くため）。
 
 ## CI と自動マージ
 
