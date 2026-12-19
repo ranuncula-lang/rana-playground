@@ -5,8 +5,8 @@ const opts = { stdin: "", args: [] as string[], maxMemoryBytes: 256 * 1024 * 102
 
 describe("モック Rana の取り決め", () => {
   it("version と languageVersion を公開する", () => {
-    expect(mockRana.version).toBe("mock-0.8.1");
-    expect(mockRana.languageVersion).toBe("Ranuncula 0.8 Beta");
+    expect(mockRana.version).toBe("mock-0.11.1");
+    expect(mockRana.languageVersion).toBe("Ranuncula 0.11 Beta");
   });
 
   it("run: fact を含むと値 120 を返す", async () => {

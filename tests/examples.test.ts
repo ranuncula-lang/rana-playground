@@ -5,7 +5,7 @@ import { tokenize } from "../src/rana/tokenize";
 
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
-describe("例の一覧（言語仕様 0.8 の書き方）", () => {
+describe("例の一覧（言語仕様 0.11 の書き方）", () => {
   it("例が12件あり、すべて project { で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
       "io",
@@ -30,6 +30,16 @@ describe("例の一覧（言語仕様 0.8 の書き方）", () => {
       expect(e.code).not.toMatch(/\b(list|text|num|io|map|set|regex|path|random)\./);
       expect(e.code).not.toMatch(/\bshow\b/);
     }
+  });
+
+  it("0.11 で消えた・改名された名前を使わない", () => {
+    const removed =
+      /\b(List\.(filter|length|concat-map|concat|append|empty\?|reverse|of)|Set\.(to-list|size)|Map\.to-list|Io\.seed|Io\.all|Pair\.(fst|snd)|Maybe\.(flatten|get-or)|Result\.(flatten|get-or)|Text\.(concat|empty\?|reverse)|Num\.to-text|Float\.to-text|map-index)\b/;
+    for (const e of EXAMPLES) expect(e.code).not.toMatch(removed);
+    // 乱数は効果 Random（種を指定して Random.with-seed で受け止める）
+    expect(EXAMPLES.find((e) => e.id === "random")?.code).toContain(
+      "Random.with-seed (Random.seed-of 42)",
+    );
   });
 
   it("分岐は case で書く（fact の例）", () => {

@@ -1,5 +1,5 @@
 // 例の一覧。すべて本物の Rana で実行して結果を確認してある。
-// 言語仕様（Ranuncula 0.8）の書き方の慣習に従う:
+// 言語仕様（Ranuncula 0.11）の書き方の慣習に従う:
 // - プログラムは `project { entry: Main.main, },` で始め、
 //   実行されるのは `main` の束縛（Io なら実行、それ以外は値が表示される）
 // - ブロックの中のものは、最後のものも含めて `,` で終える
@@ -68,7 +68,7 @@ main: describe [7],
       `even?: \\n. = (mod n 2) 0,
 
 main: [1 ..= 100]
-  |> List.filter even?
+  |> filter even?
   |> map (\\x. * x x)
   |> fold + 0,
 `,
@@ -79,8 +79,8 @@ main: [1 ..= 100]
     code:
       HEADER +
       `sentence: "the cat sat on the mat the cat",
-total: List.length (Text.words sentence),
-unique: Set.size (Set.of (Text.words sentence)),
+total: length (Text.words sentence),
+unique: length (Set.of (Text.words sentence)),
 
 main: "\\(total) 語のうち、違う単語は \\(unique) 種類です",
 `,
@@ -100,7 +100,7 @@ main: Map.get "apple" prices,
     title: "Set.of と Set.union",
     code:
       HEADER +
-      `main: Set.union (Set.of [3 1 2]) (Set.of [2 4]) |> Set.to-list,
+      `main: Set.union (Set.of [3 1 2]) (Set.of [2 4]) |> to-list,
 `,
   },
   {
@@ -137,11 +137,11 @@ main: Regex.matches? email "rei@rei78.cc",
     title: "乱数（サイコロ）",
     code:
       HEADER +
-      `main: do {
-  seed <- Io.seed,
-  r: Random.int 1 6 seed,
-  Io.println (inspect (Pair.fst r)),
-},
+      // 0.11 から乱数は効果 Random。種を指定するなら Random.with-seed で包む
+      // （同じ種なら、どの処理系でも同じ目が出る）。
+      `roll: Eff.run (Random.with-seed (Random.seed-of 42) (Random.int 1 6)),
+
+main: Io.println (inspect roll),
 `,
   },
   {
