@@ -5,7 +5,9 @@
 // リリースは ranuncula-lang/Ranuncula のタグ v<ranaVersion>、成果物は
 // rana.js / rana_web.js / code-*.wasm / regex.wasm の4つで、同じフォルダに置く。
 // リリースのリポジトリは設定の ranaRepo で変えられる（省略時は ranuncula-lang/Ranuncula）。
-// 0.12.0 から実装は Scala 版（ranuncula-lang/Rana-Scala）になる。ファイル名は同じで、
+// 本番の設定では省略する（0.12.0 の Scala 版も ranuncula-lang/Ranuncula のリリースから出る）。
+// 別のリポジトリのリリース（候補版など）を試すときだけ使う。
+// 0.12.0 から実装は Scala 版になる。ファイル名は同じで、
 // 正規表現は本体に内蔵なので regex.wasm は無くてもよい。
 // mode が "mock" のときは何もしない。
 

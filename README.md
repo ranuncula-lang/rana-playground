@@ -87,7 +87,9 @@ GitHub の API は使わず、リリースの成果物を URL で直接取得し
 3 回まで試し直します。`regex.wasm` は OCaml 版の正規表現の拡張で、Scala 版
 （0.12〜）は正規表現を内蔵しているため、リリースに無ければ取得しません。
 リリースのリポジトリは設定の `ranaRepo` で変えられます（省略時は
-`ranuncula-lang/Ranuncula`。Scala 版は `ranuncula-lang/Rana-Scala`）。
+`ranuncula-lang/Ranuncula`）。本番の設定では省略したままにします
+（0.12.0 の Scala 版も `ranuncula-lang/Ranuncula` のリリースから出る）。
+別のリポジトリのリリース（候補版など）を試すときだけ使います。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
