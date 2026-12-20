@@ -1,5 +1,5 @@
 // 本物の Rana（public/rana/rana.js、ビルド時に取得したもの）で
-// 取り決めと動作を確かめる確認スクリプト。Node 22 以降で動く。
+// 取り決めと動作を確かめる確認スクリプト。Node 24 以降で動く（0.12 の Scala 版は Node 22 では読み込めない）。
 //
 //   npm run fetch-rana   （先に成果物を取得）
 //   npm run verify-rana

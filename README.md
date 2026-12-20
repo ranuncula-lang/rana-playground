@@ -4,7 +4,7 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は **本物の wasm 版 Rana 0.11.1**（言語 Ranuncula 0.11 Beta）で動いています。
+現在は **本物の wasm 版 Rana 0.12.0**（言語 Ranuncula 0.12 Beta、Scala 版）で動いています。
 Rana の成果物はビルド時に GitHub リリースから取得して同梱します
 （実行時に GitHub からは読みません）。試験用のモック Rana
 （JavaScript 製）も残してあり、設定で切り替えられます。
@@ -71,13 +71,13 @@ npm install        # .npmrc で legacy-peer-deps を有効にしている
 npm run dev        # 開発サーバ（起動前に Rana の成果物を取得する）
 npm test           # 自動テスト（vitest、モックで回す）
 npm run build      # dist/ に静的ファイルを出力（前に Rana の成果物を取得）
-npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22 以降。0.12 の Scala 版は Node 24 以降）
+npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 24 以降）
 ```
 
 `npm run build` と `npm run dev` の前には `scripts/fetch-rana.mjs` が
-自動で走り、`public/rana-config.json` の `ranaVersion` が指すリリース
-（ranuncula-lang/Ranuncula のタグ `v<版>`）から成果物4つ
-（`rana.js` / `rana_web.js` / `code-*.wasm` / `regex.wasm`）を取得して
+自動で走り、`public/rana-config.json` の `ranaRepo` と `ranaVersion` が指すリリース
+（今は ranuncula-lang/Rana のタグ `v<版>`）から成果物
+（`rana.js` / `rana_web.js` / `code-*.wasm`、あれば `regex.wasm`）を取得して
 `public/rana/` に置きます。取得済みなら何もしません。
 GitHub の API は使わず、リリースの成果物を URL で直接取得します
 （API は認証なしだと 1 時間に 60 回までで、IP を共有するビルド環境では
@@ -86,10 +86,10 @@ GitHub の API は使わず、リリースの成果物を URL で直接取得し
 `./code-<ハッシュ>.wasm` のどちらの書き方も読めます）。通信の一時的な失敗は
 3 回まで試し直します。`regex.wasm` は OCaml 版の正規表現の拡張で、Scala 版
 （0.12〜）は正規表現を内蔵しているため、リリースに無ければ取得しません。
-リリースのリポジトリは設定の `ranaRepo` で変えられます（省略時は
-`ranuncula-lang/Ranuncula`）。本番の設定では省略したままにします
-（0.12.0 の Scala 版も `ranuncula-lang/Ranuncula` のリリースから出る）。
-別のリポジトリのリリース（候補版など）を試すときだけ使います。
+リリースのリポジトリは設定の `ranaRepo` で指定します。0.12.0 から Rana は
+Scala 版になり、リポジトリは `ranuncula-lang/Rana` に移ったので、本番の設定は
+`"ranaRepo": "ranuncula-lang/Rana"` です。省略すると、0.11.1 までの OCaml 版の
+リポジトリ `ranuncula-lang/Ranuncula`（アーカイブ済み）から取得します。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
@@ -97,8 +97,8 @@ GitHub の API は使わず、リリースの成果物を URL で直接取得し
 モックは `src/rana/mock.ts`。`tokenize` だけは言語仕様の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.11.1`）と `languageVersion`
-（`Ranuncula 0.11 Beta`）を返します。モックで動かす場合は設定ファイルの
+モックも本物と同じく `version`（`mock-0.12.0`）と `languageVersion`
+（`Ranuncula 0.12 Beta`）を返します。モックで動かす場合は設定ファイルの
 `mode` を `"mock"` にしてください（版はモックのものが表示され、
 本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
 モック動作の確認として想定どおりです）。
@@ -127,8 +127,9 @@ error の診断を出します。
 ```json
 {
   "mode": "wasm",
-  "ranaVersion": "0.11.1",
-  "languageVersion": "Ranuncula 0.11 Beta",
+  "ranaRepo": "ranuncula-lang/Rana",
+  "ranaVersion": "0.12.0",
+  "languageVersion": "Ranuncula 0.12 Beta",
   "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -136,13 +137,14 @@ error の診断を出します。
 ```
 
 - `mode`: `"wasm"` で本物、`"mock"` で同梱モックを読み込む
+- `ranaRepo`: リリースを取得する GitHub のリポジトリ（`scripts/fetch-rana.mjs` だけが使う）
 - `ranaVersion` / `languageVersion`: 期待する版。**Rana の版を書く場所は
   このファイルだけ**で、ビルド時の取得（`scripts/fetch-rana.mjs`）も
   この `ranaVersion` からリリースのタグを決める。画面に表示するのは
   モジュールが返した版で、ここと食い違う場合は画面に警告を出す
 - `wasmUrl`: 同梱した `rana.js` の場所。ページの URL から解決して
   Worker に渡す。`rana.js` は自分の場所から `rana_web.js` と
-  `code-*.wasm`、`regex.wasm` を読むので、4つを同じフォルダに置く
+  `code-*.wasm` を読むので、同じフォルダに置く（OCaml 版の 0.11.1 までは `regex.wasm` も）
 - `maxMemoryBytes`: `run` に渡すメモリ上限（256MB）
 - `timeoutMs`: 実行の打ち切り（10秒）
 
@@ -172,7 +174,7 @@ playground は変換しません。
   配信してください。同梱の `public/_headers`（ビルドで `dist/_headers`
   になる）が `/rana/*.wasm` に `Content-Type: application/wasm` を
   指定しているので、Workers / Pages のどちらでもそのまま効きます。
-  念のため配置後に `curl -I https://rana.rei78.cc/rana/regex.wasm` で
+  念のため配置後に `curl -I https://rana.rei78.cc/rana/code-<ハッシュ>.wasm` で
   `content-type: application/wasm` が返ることを確認してください
   （`rana.js` が `fetch` で読むため、MIME 型が違うと読み込みに失敗します）。
 
@@ -252,6 +254,18 @@ Rana 0.8.1 で確かめた数値（Node）:
   束縛だけのソースも `run` でそのまま動くようになった。
   （この単独ソースの扱いは 0.2 で変わり、entry の宣言が要るように
   なった。下の 0.2.0 の節を見てください。）
+
+0.12.0 での変更（実装が Scala 版に）:
+
+- Rana の実装が OCaml から Scala（Scala.js、WebAssembly）に替わり、リポジトリは
+  `ranuncula-lang/Rana` に移った（`ranuncula-lang/Ranuncula` はアーカイブ）。
+  設定に `"ranaRepo": "ranuncula-lang/Rana"` を書いて、そこから取得する。
+- ブラウザ版のファイル名と4つの関数の取り決めは同じ。正規表現は本体に内蔵で、
+  `regex.wasm` はリリースにない。本体の wasm は約2.7MB（0.11.1 は約0.6MB）。
+- ブラウザに WasmGC、tail calls、exnref、js-string builtins が要る
+  （Chrome 137、Firefox 134、Safari 26.2 以降）。足りないブラウザでは案内を出す
+  （「対応ブラウザ」の節）。`verify-rana` は Node 24 以降で流す。
+- 例は 0.11 のまま変えずに動き、`npm run verify-rana`（Node 24）はすべて ok。
 
 0.11.1 での変更（0.8 から 0.9〜0.11 をまとめて対応）:
 
