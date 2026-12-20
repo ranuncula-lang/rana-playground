@@ -35,8 +35,8 @@ import { unwrapPosition, wrapSource, type WrappedSource } from "./wrap";
 
 const DEFAULT_CONFIG: RanaConfig = {
   mode: "wasm",
-  ranaVersion: "0.12.0",
-  languageVersion: "Ranuncula 0.12 Beta",
+  ranaVersion: "0.13.0",
+  languageVersion: "Ranuncula 0.13 Beta",
   wasmUrl: "./rana/rana.js",
   maxMemoryBytes: 256 * 1024 * 1024,
   timeoutMs: 10_000,
@@ -390,8 +390,22 @@ async function main(): Promise<void> {
   ): Promise<void> {
     setBusy(true);
     const start = performance.now();
+    // 実行中は経過秒数を出す。Http の応答待ちなど、Rana がホストを待っている間も
+    // 動いていることと、止める手段があることが分かるようにする。
+    let baseStatus = "";
+    const ticker = setInterval(() => {
+      if (!baseStatus) baseStatus = status.textContent ?? "";
+      const sec = Math.floor((performance.now() - start) / 1000);
+      status.textContent = `${baseStatus}（${sec} 秒経過。停止ボタンで止められます）`;
+    }, 1000);
     try {
-      const { timed, outcome, code, rerun } = await job();
+      let result: Awaited<ReturnType<typeof job>>;
+      try {
+        result = await job();
+      } finally {
+        clearInterval(ticker);
+      }
+      const { timed, outcome, code, rerun } = result;
       recordTiming({
         action,
         ranaMs: timed.ranaMs,

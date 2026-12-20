@@ -17,6 +17,7 @@ import type {
 //   ;; mock:stderr    run で標準エラーへの出力を出す
 //   ;; mock:fail      test の結果を失敗にする
 //   ;; mock:hang      run が終わらない（10秒の打ち切り／停止ボタンの確認用）
+//   ;; mock:wait      runAsync が 3 秒待ってから終わる（Http の応答待ちの表示の確認用）
 //
 // それ以外では、括弧の対応が取れていない場合にだけ error を出す。
 // Io.read-line を含むソースでは、標準入力の1行目を使って挨拶を返す。
@@ -80,8 +81,8 @@ function commonDiagnostics(source: string): Diagnostic[] {
 }
 
 export const mockRana: RanaModule = {
-  version: "mock-0.12.0",
-  languageVersion: "Ranuncula 0.12 Beta",
+  version: "mock-0.13.0",
+  languageVersion: "Ranuncula 0.13 Beta",
 
   tokenize(source) {
     return tokenize(source);
@@ -90,6 +91,12 @@ export const mockRana: RanaModule = {
   check(source) {
     const result: CheckResult = { diagnostics: commonDiagnostics(source) };
     return result;
+  },
+
+  // 本物（0.13〜）と同じく runAsync も持つ。mock:wait なら待ってから返す。
+  async runAsync(source, options: RunOptions) {
+    if (source.includes("mock:wait")) await new Promise((r) => setTimeout(r, 3000));
+    return mockRana.run(source, options);
   },
 
   run(source, options: RunOptions) {
@@ -119,6 +126,9 @@ export const mockRana: RanaModule = {
     if (source.includes("Io.read-line")) {
       const name = (options.stdin.split(/\r?\n/)[0] ?? "").trim() || "world";
       events.push({ stream: "out", text: `hello, ${name}\n` });
+    } else if (source.includes("Http.")) {
+      // Http の例用: モックはネットワークに出ない
+      events.push({ stream: "out", text: "Rana の最新のリリース: v0.13.0（モック）\n" });
     } else if (source.includes("Random.")) {
       // 乱数の例用: 種が固定なら決まった目を返す
       events.push({ stream: "out", text: "4\n" });

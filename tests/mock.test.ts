@@ -5,8 +5,8 @@ const opts = { stdin: "", args: [] as string[], maxMemoryBytes: 256 * 1024 * 102
 
 describe("モック Rana の取り決め", () => {
   it("version と languageVersion を公開する", () => {
-    expect(mockRana.version).toBe("mock-0.12.0");
-    expect(mockRana.languageVersion).toBe("Ranuncula 0.12 Beta");
+    expect(mockRana.version).toBe("mock-0.13.0");
+    expect(mockRana.languageVersion).toBe("Ranuncula 0.13 Beta");
   });
 
   it("run: fact を含むと値 120 を返す", async () => {
@@ -67,5 +67,13 @@ describe("モック Rana の取り決め", () => {
   it("tokenize: 取り決めの形（from/to/kind）で返る", async () => {
     const tokens = await mockRana.tokenize("Int");
     expect(tokens).toEqual([{ from: 0, to: 3, kind: "type" }]);
+  });
+});
+
+describe("モックの runAsync（0.13 の取り決め）", () => {
+  it("run と同じ結果を Promise で返す", async () => {
+    const opts = { stdin: "", args: [], maxMemoryBytes: 1024 };
+    const src = "project { entry: Main.main, },\nmain: 1,";
+    expect(await mockRana.runAsync!(src, opts)).toEqual(mockRana.run(src, opts));
   });
 });

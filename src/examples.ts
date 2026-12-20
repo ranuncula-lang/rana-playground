@@ -145,6 +145,32 @@ main: Io.println (inspect roll),
 `,
   },
   {
+    id: "http",
+    title: "ネットワーク（Http で公開 API に問い合わせる）",
+    code:
+      HEADER +
+      // 0.13 から効果 Http が入った。ブラウザでは fetch で送るので、CORS を許している
+      // 相手にしか届かない（許していない相手は NetworkError で失敗する）。
+      `; GitHub の公開 API（CORS を許している）に問い合わせて、Rana の最新のリリースの名前を取り出す。
+; ブラウザでは fetch で送るので、CORS を許していない相手（たとえば https://github.com/）は
+; NetworkError で失敗する。url を書き換えて試せる。
+url: "https://api.github.com/repos/ranuncula-lang/Rana/releases/latest",
+tag-name: #re("\\"tag_name\\": *\\"([^\\"]+)\\""),
+
+release: Text -> Text,
+release: \\body. case Regex.groups tag-name body
+  | Some [_ (Some name)] -> name
+  | _                    -> "（tag_name が見つかりません）",
+
+main: do {
+  r <- Fail.to-result (Http.get-text url),
+  case r
+    | Ok body -> Io.println "Rana の最新のリリース: \\(release body)"
+    | Err e   -> Io.println "失敗しました: \\(inspect e)",
+},
+`,
+  },
+  {
     id: "path",
     title: "パス（Path.name）",
     code:

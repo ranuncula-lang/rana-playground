@@ -74,7 +74,14 @@ ctx.onmessage = async (ev: MessageEvent) => {
       return;
     }
     try {
-      const fn = api[msg.method] as (...args: unknown[]) => unknown;
+      // run は、runAsync があれば（0.13〜）常にそちらで行う。Http を使うプログラムは
+      // runAsync でしか動かない（run は fetch の応答を待てない）。待っている間も
+      // Worker は止まらないので、停止（Worker の終了）と打ち切りはこれまでどおり効く。
+      const fn = (
+        msg.method === "run" && typeof api.runAsync === "function"
+          ? api.runAsync
+          : api[msg.method]
+      ) as (...args: unknown[]) => unknown;
       // Rana の処理そのものにかかった時間（通信や順番待ちを含まない）。
       const start = performance.now();
       const result = await fn(...msg.args);

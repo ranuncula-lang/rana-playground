@@ -4,7 +4,7 @@ Ranuncula（静的型付き・遅延評価の関数型言語）のブラウザ p
 コードを書いて、その場で実行・型検査・テストができます。サーバ側の処理はなく、
 静的ファイルだけで動きます。処理系 Rana は Web Worker の中で動かします。
 
-現在は **本物の wasm 版 Rana 0.12.0**（言語 Ranuncula 0.12 Beta、Scala 版）で動いています。
+現在は **本物の wasm 版 Rana 0.13.0**（言語 Ranuncula 0.13 Beta、Scala 版）で動いています。
 Rana の成果物はビルド時に GitHub リリースから取得して同梱します
 （実行時に GitHub からは読みません）。試験用のモック Rana
 （JavaScript 製）も残してあり、設定で切り替えられます。
@@ -21,8 +21,11 @@ Rana の成果物はビルド時に GitHub リリースから取得して同梱�
   保存し、再読み込みしても残る（共有 URL で開いた場合は共有コードが優先。
   編集すると URL の `#` は外れる）
 - 例の一覧（入出力（do と Io）、階乗、パターン、|> と List、テキスト処理、
-  Map、Set、文字列の埋め込み、数、正規表現、乱数、パス）。
-  `src/examples.ts`、言語仕様（Ranuncula 0.11）の書き方の慣習に従う）
+  Map、Set、文字列の埋め込み、数、正規表現、乱数、ネットワーク（Http）、パス）。
+  `src/examples.ts`、言語仕様（Ranuncula 0.13）の書き方の慣習に従う）
+- 実行は、Rana の `runAsync`（0.13〜）で行う（Http を使うかどうかに関わらず）。
+  実行中は経過秒数と「停止ボタンで止められます」を出す。Http の応答を待っている間も
+  停止と 10 秒の打ち切りが効く（どちらも Worker ごと終了させる）
 - 終了コードの意味の表示（2 は「検査のエラー」、3 は「実行時の失敗」。
   仕様 0.21〜）。テスト結果には全体の成功／失敗のまとめも出す
 - 画面の見た目は Rust Playground に寄せた（ベージュの背景、オレンジの
@@ -97,8 +100,8 @@ Scala 版になり、リポジトリは `ranuncula-lang/Rana` に移ったので
 モックは `src/rana/mock.ts`。`tokenize` だけは言語仕様の
 字句規則に合わせて実装してあり（`src/rana/tokenize.ts`）、色付けの
 確認に使えます。色付けは別に文法を書かず、`tokenize` の結果を使います。
-モックも本物と同じく `version`（`mock-0.12.0`）と `languageVersion`
-（`Ranuncula 0.12 Beta`）を返します。モックで動かす場合は設定ファイルの
+モックも本物と同じく `version`（`mock-0.13.0`）と `languageVersion`
+（`Ranuncula 0.13 Beta`）を返します。モックで動かす場合は設定ファイルの
 `mode` を `"mock"` にしてください（版はモックのものが表示され、
 本物の版を書いた設定ファイルとは食い違うため警告が出ます。これは
 モック動作の確認として想定どおりです）。
@@ -114,6 +117,7 @@ Scala 版になり、リポジトリは `ranuncula-lang/Rana` に移ったので
 | `;; mock:stderr` | 標準エラーへの出力を出す |
 | `;; mock:fail` | テスト結果を失敗にする |
 | `;; mock:hang` | 終わらない（打ち切り／停止の確認用） |
+| `;; mock:wait` | `runAsync` が 3 秒待ってから終わる（応答待ちの表示の確認用） |
 
 また `io.read-line` を含むソースでは標準入力の1行目で挨拶し、
 `fact` を含むソースでは値 `120` を返します。括弧が閉じていない場合は
@@ -128,8 +132,8 @@ error の診断を出します。
 {
   "mode": "wasm",
   "ranaRepo": "ranuncula-lang/Rana",
-  "ranaVersion": "0.12.0",
-  "languageVersion": "Ranuncula 0.12 Beta",
+  "ranaVersion": "0.13.0",
+  "languageVersion": "Ranuncula 0.13 Beta",
   "wasmUrl": "./rana/rana.js",
   "maxMemoryBytes": 268435456,
   "timeoutMs": 10000
@@ -219,7 +223,10 @@ playground と wasm 版 Rana の間の取り決めは、次の内容で確定し
    UTF-16 コード単位で数える。内部の位置（バイト位置など）から
    UTF-16 への変換は **Rana の側の責任**とし、playground では変換しない。
 4. **同期・非同期**: 4つの関数は、値をそのまま返しても Promise を
-   返してもよい。playground は両方に対応する。
+   返してもよい。playground は両方に対応する。0.13 から `runAsync(source, options)`
+   （`run` と同じ結果を Promise で返す）が加わった。Http を使うプログラムは
+   `runAsync` でしか動かない（`run` では R0001 の実行時エラー、終了コード 3）ので、
+   playground は `runAsync` があれば常にそれで実行する（`src/rana/worker.ts`）。
 5. **入出力の形**（従来どおり）: 入出力はすべて JSON にできる値。
    `run(source, { stdin, args, maxMemoryBytes })` →
    `{ events, exitCode, value, diagnostics }`、
@@ -254,6 +261,21 @@ Rana 0.8.1 で確かめた数値（Node）:
   束縛だけのソースも `run` でそのまま動くようになった。
   （この単独ソースの扱いは 0.2 で変わり、entry の宣言が要るように
   なった。下の 0.2.0 の節を見てください。）
+
+0.13.0 での変更（ネットワーク）:
+
+- 効果 `Http` が入った（`Http.get`、`Http.get-text`、`Http.post`、`Http.send`）。
+  ブラウザ版の `Http.send` はブラウザの `fetch` で、CORS を許していない相手や
+  届かない相手は `NetworkError "URL: the request failed (…); … (CORS)"` になる。
+- `rana.js` に `runAsync` が加わった。playground は常に `runAsync` で実行する。
+  `run`（同期）は fetch の応答を待てないので、Http を使うプログラムは動かない。
+- 例に「ネットワーク（Http で公開 API に問い合わせる）」を足した。GitHub の公開 API
+  （CORS を許している）から Rana の最新のリリースの名前を取り出す。url を
+  `https://github.com/`（CORS を許していない）に替えると NetworkError が表示される。
+  GitHub の API は認証なしだと 1 時間に 60 回まで（見る人の IP ごと）。
+- `verify-rana` に `runAsync` と Http の確認を足した（応答のない相手は NetworkError、
+  `run` では R0001）。例は `runAsync` で流し、Http の例は、ネットワークに届かない
+  環境では失敗の表示で ok とする。プロキシの内側では `NODE_USE_ENV_PROXY=1` を付けて流す。
 
 0.12.0 での変更（実装が Scala 版に）:
 
