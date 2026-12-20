@@ -2,13 +2,12 @@
 // 実行時には GitHub から読まない（成果物は静的ファイルとして同梱する）。
 //
 // 取得する版は public/rana-config.json の ranaVersion が唯一の指定場所。
-// リリースは ranuncula-lang/Ranuncula のタグ v<ranaVersion>、成果物は
-// rana.js / rana_web.js / code-*.wasm / regex.wasm の4つで、同じフォルダに置く。
-// リリースのリポジトリは設定の ranaRepo で変えられる（省略時は ranuncula-lang/Ranuncula）。
-// 本番の設定では省略する（0.12.0 の Scala 版も ranuncula-lang/Ranuncula のリリースから出る）。
-// 別のリポジトリのリリース（候補版など）を試すときだけ使う。
-// 0.12.0 から実装は Scala 版になる。ファイル名は同じで、
-// 正規表現は本体に内蔵なので regex.wasm は無くてもよい。
+// リリースは設定の ranaRepo のリポジトリのタグ v<ranaVersion>、成果物は
+// rana.js / rana_web.js / code-*.wasm（と、あれば regex.wasm）で、同じフォルダに置く。
+// 0.12.0 から Rana は Scala 版になり、リポジトリは ranuncula-lang/Rana に移った
+// （本番の設定は ranaRepo: "ranuncula-lang/Rana"）。ranaRepo を省略すると、
+// 0.11.1 までの OCaml 版のリポジトリ ranuncula-lang/Ranuncula（アーカイブ済み）から取る。
+// ファイル名は OCaml 版と同じで、Scala 版は正規表現を内蔵するので regex.wasm は無くてもよい。
 // mode が "mock" のときは何もしない。
 
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
@@ -42,7 +41,7 @@ const tag = `v${version}`;
 // GitHub の API（api.github.com）は使わず、リリースの成果物を URL で直接取得する。
 // API は認証なしだと 1 時間に 60 回までで、ビルド環境（Cloudflare など）は
 // IP を共有しているため、この制限に当たってビルドが落ちることがある。
-// リリースのリポジトリは設定の ranaRepo（省略時は ranuncula-lang/Ranuncula）。
+// リリースのリポジトリは設定の ranaRepo（省略時は OCaml 版の ranuncula-lang/Ranuncula）。
 const repo = config.ranaRepo ?? "ranuncula-lang/Ranuncula";
 const base = `https://github.com/${repo}/releases/download/${tag}/`;
 

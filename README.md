@@ -75,9 +75,9 @@ npm run verify-rana # 本物の Rana で取り決めと動作を確認（Node 22
 ```
 
 `npm run build` と `npm run dev` の前には `scripts/fetch-rana.mjs` が
-自動で走り、`public/rana-config.json` の `ranaVersion` が指すリリース
-（ranuncula-lang/Ranuncula のタグ `v<版>`）から成果物4つ
-（`rana.js` / `rana_web.js` / `code-*.wasm` / `regex.wasm`）を取得して
+自動で走り、`public/rana-config.json` の `ranaRepo` と `ranaVersion` が指すリリース
+（今は ranuncula-lang/Rana のタグ `v<版>`）から成果物
+（`rana.js` / `rana_web.js` / `code-*.wasm`、あれば `regex.wasm`）を取得して
 `public/rana/` に置きます。取得済みなら何もしません。
 GitHub の API は使わず、リリースの成果物を URL で直接取得します
 （API は認証なしだと 1 時間に 60 回までで、IP を共有するビルド環境では
@@ -86,10 +86,10 @@ GitHub の API は使わず、リリースの成果物を URL で直接取得し
 `./code-<ハッシュ>.wasm` のどちらの書き方も読めます）。通信の一時的な失敗は
 3 回まで試し直します。`regex.wasm` は OCaml 版の正規表現の拡張で、Scala 版
 （0.12〜）は正規表現を内蔵しているため、リリースに無ければ取得しません。
-リリースのリポジトリは設定の `ranaRepo` で変えられます（省略時は
-`ranuncula-lang/Ranuncula`）。本番の設定では省略したままにします
-（0.12.0 の Scala 版も `ranuncula-lang/Ranuncula` のリリースから出る）。
-別のリポジトリのリリース（候補版など）を試すときだけ使います。
+リリースのリポジトリは設定の `ranaRepo` で指定します。0.12.0 から Rana は
+Scala 版になり、リポジトリは `ranuncula-lang/Rana` に移ったので、本番の設定は
+`"ranaRepo": "ranuncula-lang/Rana"` です。省略すると、0.11.1 までの OCaml 版の
+リポジトリ `ranuncula-lang/Ranuncula`（アーカイブ済み）から取得します。
 `public/rana/` は `.gitignore` 済みで、リポジトリには入れません。
 
 ## モック Rana
