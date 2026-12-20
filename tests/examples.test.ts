@@ -6,7 +6,7 @@ import { tokenize } from "../src/rana/tokenize";
 const opts = { stdin: "rei\n", args: [] as string[], maxMemoryBytes: 1024 };
 
 describe("例の一覧（言語仕様 0.11 の書き方）", () => {
-  it("例が12件あり、すべて project { で始まる", () => {
+  it("例が13件あり、すべて project { で始まる", () => {
     expect(EXAMPLES.map((e) => e.id)).toEqual([
       "io",
       "fact",
@@ -19,6 +19,7 @@ describe("例の一覧（言語仕様 0.11 の書き方）", () => {
       "num",
       "regex",
       "random",
+      "http",
       "path",
     ]);
     for (const e of EXAMPLES) expect(e.code.startsWith("project {")).toBe(true);

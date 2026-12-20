@@ -82,6 +82,12 @@ export interface RanaApi {
   check(source: string): CheckResult | Promise<CheckResult>;
   test(source: string): TestResult | Promise<TestResult>;
   tokenize(source: string): Token[] | Promise<Token[]>;
+  /**
+   * run と同じだが Promise を返す（0.13〜）。プログラムがホストを待てる
+   * （Http.send をブラウザの fetch で行う）。Http を使うプログラムはこれでしか動かない。
+   * playground は、これがあれば Http を使うかどうかに関わらず常にこちらで実行する。
+   */
+  runAsync?(source: string, options: RunOptions): Promise<RunResult>;
 }
 
 /**

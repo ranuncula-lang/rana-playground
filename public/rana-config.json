@@ -1,1 +1,1 @@
-{"mode":"wasm","ranaVersion":"0.12.0","languageVersion":"Ranuncula 0.12 Beta","wasmUrl":"./rana/rana.js","maxMemoryBytes":268435456,"timeoutMs":10000,"ranaRepo":"ranuncula-lang/Rana"}
+{"mode":"wasm","ranaVersion":"0.13.0","languageVersion":"Ranuncula 0.13 Beta","wasmUrl":"./rana/rana.js","maxMemoryBytes":268435456,"timeoutMs":10000,"ranaRepo":"ranuncula-lang/Rana"}

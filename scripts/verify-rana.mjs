@@ -1,5 +1,6 @@
 // 本物の Rana（public/rana/rana.js、ビルド時に取得したもの）で
 // 取り決めと動作を確かめる確認スクリプト。Node 24 以降で動く（0.12 の Scala 版は Node 22 では読み込めない）。
+// Http の例は外のネットワークに出るので、プロキシの内側では NODE_USE_ENV_PROXY=1 を付けて流す。
 //
 //   npm run fetch-rana   （先に成果物を取得）
 //   npm run verify-rana
@@ -131,13 +132,38 @@ main: loop 0,`, OPTS);
     path: '"ファイル名は report.txt です"',
   };
   for (const e of EXAMPLES) {
-    const r = rana.run(e.code, OPTS);
+    // 画面と同じく、runAsync があれば（0.13〜）それで実行する
+    const r = typeof rana.runAsync === "function" ? await rana.runAsync(e.code, OPTS) : rana.run(e.code, OPTS);
     let ok = r.exitCode === 0 && r.diagnostics.length === 0;
     if (expected[e.id]) ok = ok && r.value === expected[e.id];
     if (e.id === "io") ok = ok && r.events[0]?.text === "hello, rei\n";
     if (e.id === "random") ok = ok && /^[1-6]\n$/.test(r.events[0]?.text ?? "");
+    // Http の例は外のネットワークに出る。届けばリリースの名前、届かない環境では
+    // 失敗の表示（NetworkError など）になる。どちらも例として正しい動き。
+    if (e.id === "http") {
+      ok = ok && /^(Rana の最新のリリース: v\d|失敗しました: )/.test(r.events[0]?.text ?? "");
+    }
     check(`例「${e.title}」`, ok, JSON.stringify(r).slice(0, 140));
   }
+}
+
+// runAsync と Http（0.13〜）
+if (typeof rana.runAsync === "function") {
+  const plain = await rana.runAsync(P + "main: + 1 2,", OPTS);
+  check("runAsync は run と同じ結果を Promise で返す", plain.exitCode === 0 && plain.value === "3",
+    JSON.stringify(plain));
+  const http = P + `main: do {
+  r <- Fail.to-result (Http.get-text "http://127.0.0.1:1/"),
+  Io.println (inspect r),
+},`;
+  const refused = await rana.runAsync(http, OPTS);
+  check("応答のない相手への Http は Err (NetworkError …) になる（runAsync）",
+    (refused.events[0]?.text ?? "").startsWith("Err (NetworkError"), JSON.stringify(refused.events).slice(0, 200));
+  const sync = rana.run(http, OPTS);
+  check("Http を使うプログラムは run（同期）では動かない（R0001、終了コード 3）",
+    sync.exitCode === 3 && sync.diagnostics[0]?.code === "R0001", JSON.stringify(sync).slice(0, 200));
+} else {
+  check("runAsync がある（0.13〜）", false, "default export に runAsync がありません");
 }
 
 // Num は正確な有理数（据え置き）
